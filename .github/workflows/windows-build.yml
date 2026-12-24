@@ -20,7 +20,7 @@ jobs:
           version: '5.15.2'
           host: windows
           target: desktop
-          arch: win64_msvc2022_64
+          arch: win64_msvc2019_64
           install-deps: true
           cache: true
           setup-python: false
