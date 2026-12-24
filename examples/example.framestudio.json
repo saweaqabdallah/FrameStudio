@@ -1,0 +1,16 @@
+{
+  "format": "framestudio",
+  "version": 1,
+  "project": {
+    "name": "Example Project",
+    "resolution": [1920, 1080],
+    "frame_rate": 30
+  },
+  "media": [],
+  "timeline": {
+    "video_tracks": [],
+    "audio_tracks": [],
+    "subtitle_tracks": []
+  },
+  "export": {}
+}
