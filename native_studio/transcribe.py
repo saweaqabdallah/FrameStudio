@@ -3,7 +3,7 @@
 optional ONLINE Gemini using the key halwa saved in the web app config.
 Core app never needs any of this. Keys are never logged or echoed."""
 import base64, glob, json, os, subprocess, sys, tempfile, urllib.request, urllib.error
-from . import core, media
+from . import core, media, portable
 
 APP_DIR = media.APP_DIR
 
@@ -16,11 +16,12 @@ def find_whisper():
     return shutil.which("whisper-cli")
 
 def find_whisper_model():
-    models = sorted(glob.glob(os.path.join(APP_DIR, "models", "ggml*.bin")))
+    models = sorted(glob.glob(os.path.join(portable.data_dir(), "models", "ggml*.bin")))
+    models += sorted(glob.glob(os.path.join(APP_DIR, "models", "ggml*.bin")))
     return models[0] if models else None
 
 def find_vosk_model():
-    for d in sorted(glob.glob(os.path.join(APP_DIR, "models", "vosk*"))):
+    for d in sorted(glob.glob(os.path.join(portable.data_dir(), "models", "vosk*"))) + sorted(glob.glob(os.path.join(APP_DIR, "models", "vosk*"))):
         if os.path.isdir(d): return d
     return None
 
@@ -31,7 +32,7 @@ def offline_status():
 def transcribe_whisper(video, language="auto"):
     exe, model = find_whisper(), find_whisper_model()
     if not exe or not model: return None, "whisper-not-installed"
-    tmp = tempfile.mkdtemp(prefix="fsn-")
+    tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
     wav = os.path.join(tmp, "audio.wav")
     if not media.extract_wav16k(video, wav): return None, "ffmpeg-needed"
     out_base = os.path.join(tmp, "out")
@@ -57,7 +58,7 @@ def transcribe_vosk(video):
     except Exception:
         return None, "vosk-module-missing"
     import wave
-    tmp = tempfile.mkdtemp(prefix="fsn-")
+    tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
     wav = os.path.join(tmp, "audio.wav")
     if not media.extract_wav16k(video, wav): return None, "ffmpeg-needed"
     wf = wave.open(wav, "rb")
@@ -80,7 +81,7 @@ def _vosk_cues(res):
 
 # ---- optional ONLINE Gemini (clearly labelled; reuses web-app saved key) ----
 def saved_gemini_key():
-    paths = []
+    paths = [key_config_path()]
     appdata = os.environ.get("APPDATA")
     if appdata: paths.append(os.path.join(appdata, "FrameStudio", "config.json"))
     paths.append(os.path.expanduser("~/.config/FrameStudio/config.json"))
@@ -95,8 +96,9 @@ def saved_gemini_key():
     return ""
 
 def key_config_path():
-    appdata = os.environ.get("APPDATA")
-    if appdata: return os.path.join(appdata, "FrameStudio", "config.json")
+    # Portable: key lives in Data/ beside settings. Warned in UI/README:
+    # never share the Data folder (Telegram tdata lesson).
+    return os.path.join(portable.data_dir(), "config.json")
     return os.path.expanduser("~/.config/FrameStudio/config.json")
 
 def save_gemini_key(key):
@@ -123,7 +125,7 @@ def transcribe_gemini(video, duration, language="auto", progress=None):
     if not key: return None, "no-key"
     if not media.ffmpeg(): return None, "ffmpeg-needed"
     chunk = 120.0
-    cues = []; tmp = tempfile.mkdtemp(prefix="fsn-")
+    cues = []; tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
     starts = [i * chunk for i in range(int(duration // chunk) + 1)] if duration else [0.0]
     for si, start in enumerate(starts):
         if duration and start >= duration: break

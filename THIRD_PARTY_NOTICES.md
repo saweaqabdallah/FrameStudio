@@ -37,11 +37,12 @@ Sources checked 2027-01-01:
 | Component | Version used | License | Notes / obligations |
 |---|---|---|---|
 | **Frame Studio Native** (this app) | — | GPL-3.0-or-later | Source must accompany binary distributions (or a valid GPL source offer). |
-| **PyQt5** (Riverbank Computing) | 5.15.9 | **GPL-3.0** (or commercial) | The reason the app is GPL. Trimmed to QtCore/Gui/Widgets bindings + sip. Corresponding source: the PyQt5 5.15.9 sdist from PyPI/Riverbank. |
+| **PyQt5** (Riverbank Computing) | 5.15.9 | **GPL-3.0** (or commercial) | The reason the app is GPL. Trimmed to QtCore/Gui/Widgets/Network bindings + sip. Corresponding source: the PyQt5 5.15.9 sdist from PyPI/Riverbank. |
 | **PyQt5-sip** | 12.12.2 | GPL-3.0 (same dual terms) | Ships as `sip.pyd` inside the PyQt5 package. |
 | **Qt** (The Qt Company) | 5.15.2 | **LGPL-3.0** for the modules used (QtCore, QtGui, QtWidgets, QtSvg + platform/style/image plugins) | Dynamically linked DLLs, replaceable by the user — keep it that way (no static linking). Distributors must include the LGPL-3.0 + GPL-3.0 texts, a prominent notice that Qt is used under LGPL, and provide (or offer) the complete corresponding Qt 5.15.2 source under their own control; a link to qt.io alone is not sufficient per Qt's guidance. Some Qt add-on modules are GPL-only — do not add new Qt modules without checking their license first. |
 | **Python / CPython** (embeddable) | 3.8.10 | PSF License Agreement v2 | Permissive; retain the PSF copyright notice and license text (the embeddable zip's `LICENSE.txt` ships in the folder — do not strip it). No source disclosure required for the app. |
 | **Microsoft UCRT / VC++ runtime DLLs** | VS2015-era redistributables | Microsoft redistributable terms | `ucrtbase.dll`, `api-ms-win-*` forwarders, `msvcp140*`, `vcruntime140*` are included so the app runs on Windows 7 without updates. They are redistributed unmodified as Microsoft permits for application deployment; they are not open source and not covered by this project's GPL. |
+| **FFmpeg / ffplay / ffprobe** (Gyan build) | 9.1-essentials_build-www.gyan.dev, static, `--enable-gpl --enable-version3` | **GPL-3.0** | Bundled since 1.3.0 in `App/tools/` with `LICENSE-ffmpeg.txt` + `BUILD-INFO.txt` (builder, archive URL + SHA-256, Win7 PE evidence). Corresponding source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ; build recipe: https://www.gyan.dev/ffmpeg/builds/ . No `--enable-nonfree` components. |
 | **App icon & screenshots** (`icons/`, `docs/`, `ui-mockups/`) | — | GPL-3.0-or-later (same as the app) | Original assets created for this project; no third-party icon/font packs are bundled. UI fonts are the user's system fonts (Tahoma / Segoe UI), not redistributed. |
 
 > **Release packaging note:** the exe zip should ship with `LICENSE`
@@ -59,7 +60,6 @@ not change the app's license, but anyone who *redistributes* them
 
 | Tool | License | Notes |
 |---|---|---|
-| **FFmpeg / ffplay / ffprobe** | LGPL-2.1-or-later by default; **GPL-2.0-or-later / GPL-3.0-or-later** if built with `--enable-gpl` (and `--enable-version3`), which most Windows static builds (gyan.dev, BtbN) are, because they include libx264 etc. `--enable-nonfree` builds must not be redistributed at all. | Check the actual build with `ffmpeg -L` and `ffmpeg -buildconf`. If you redistribute a GPL build, include its license text and corresponding source offer. Codec patents (H.264/AAC…) are separate from copyright licenses. |
 | **whisper.cpp** (`whisper-cli.exe`) | MIT (© The ggml authors) | Keep the copyright/permission notice if redistributed. |
 | **Whisper models** (`ggml-*.bin`) | MIT (© OpenAI) for the original weights; ggml conversions carry the same MIT terms | Check the license file/model card of the exact file you download — third-party fine-tunes and conversions can differ. |
 | **Vosk API** (`pip install vosk`, source installs only) | Apache-2.0 (© Alpha Cephei Inc.; includes Kaldi/OpenFST, also Apache-2.0) | Include the Apache-2.0 text and any NOTICE file if redistributed. |

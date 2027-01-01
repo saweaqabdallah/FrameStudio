@@ -1,4 +1,4 @@
-/* FrameStudioNative.exe - tiny native launcher embedding Python 3.8.10.
+/* FrameStudio.exe - tiny native launcher (portable App/Data layout) embedding Python 3.8.10.
    Loads python38.dll beside the exe and runs main.py via Py_Main.
    No CRT of its own, but imports ucrtbase so the UCRT initializes its
    stdio fd table at process start exactly like pythonw.exe does
@@ -68,17 +68,21 @@ int __stdcall mainCRTStartup(void) {
     SetCurrentDirectoryW(dir);
 
     /* Qt plugin + DLL discovery for the bundled PyQt5. */
-    wcopy(path, dir); wcat(path, L"\\Lib\\site-packages\\PyQt5\\Qt5\\plugins");
+    wcopy(path, dir); wcat(path, L"\\App\\runtime\\Lib\\site-packages\\PyQt5\\Qt5\\plugins");
     SetEnvironmentVariableW(L"QT_PLUGIN_PATH", path);
     wcat(path, L"\\platforms");
     SetEnvironmentVariableW(L"QT_QPA_PLATFORM_PLUGIN_PATH", path);
     static WCHAR oldpath[8192], newpath[9216];
-    wcopy(newpath, dir); wcat(newpath, L"\\Lib\\site-packages\\PyQt5\\Qt5\\bin;");
+    wcopy(newpath, dir); wcat(newpath, L"\\App\\runtime\\Lib\\site-packages\\PyQt5\\Qt5\\bin;");
+    wcat(newpath, dir); wcat(newpath, L"\\App\\runtime;");
+    wcat(newpath, dir); wcat(newpath, L"\\App\\tools;");
     wcat(newpath, dir); wcat(newpath, L";");
     if (GetEnvironmentVariableW(L"PATH", oldpath, 8192)) wcat(newpath, oldpath);
     SetEnvironmentVariableW(L"PATH", newpath);
 
-    wcopy(path, dir); wcat(path, L"\\python38.dll");
+    SetEnvironmentVariableW(L"FRAME_STUDIO_ROOT", dir);
+    SetEnvironmentVariableW(L"PYTHONDONTWRITEBYTECODE", L"1");
+    wcopy(path, dir); wcat(path, L"\\App\\runtime\\python38.dll");
     HMODULE py = LoadLibraryW(path);
     if (!py) fail(L"python38.dll is missing or blocked.", GetLastError());
     PyMainFn pymain = (PyMainFn)GetProcAddress(py, "Py_Main");
@@ -87,7 +91,7 @@ int __stdcall mainCRTStartup(void) {
     int argc = 0;
     WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     static WCHAR mainpy[MAX_PATH_W];
-    wcopy(mainpy, dir); wcat(mainpy, L"\\main.py");
+    wcopy(mainpy, dir); wcat(mainpy, L"\\App\\main.py");
 
     int nargc = argc + 1;
     WCHAR **nargv = (WCHAR **)HeapAlloc(GetProcessHeap(), 0,

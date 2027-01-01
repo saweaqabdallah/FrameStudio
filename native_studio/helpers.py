@@ -3,7 +3,7 @@
 i18n, themes, error-report scrubbing. Python 3.8+, zero dependencies, offline.
 Never stores or returns any API key; never logs cue text."""
 import hashlib, json, os, re, sys, time
-from . import core
+from . import core, portable
 
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".mpg", ".mpeg",
               ".wmv", ".flv", ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
@@ -115,21 +115,11 @@ def plan_drop(paths):
 
 # ---------------- settings / portable / recent ----------------
 def is_portable(argv=None, app_dir=None):
-    argv = sys.argv if argv is None else argv
-    app_dir = APP_DIR if app_dir is None else app_dir
-    return "--portable" in argv or os.path.isfile(os.path.join(app_dir, "portable.txt"))
+    return portable.is_portable(argv)
 
 def data_dir(argv=None, app_dir=None, environ=None):
-    """Where settings/cache/autosave live. Portable: beside the app/exe."""
-    app_dir = APP_DIR if app_dir is None else app_dir
-    environ = os.environ if environ is None else environ
-    if is_portable(argv, app_dir):
-        return os.path.join(app_dir, "FrameStudioData")
-    if sys.platform.startswith("win"):
-        base = environ.get("APPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "FrameStudioNative")
-    base = environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "frame-studio-native")
+    """All writes: portable Data/ (read-only -> LOCALAPPDATA fallback)."""
+    return portable.data_dir(argv, environ)
 
 DEFAULT_SETTINGS = {
     "theme": "light",        # light | dark
@@ -149,25 +139,19 @@ class Settings(object):
         self.data = dict(DEFAULT_SETTINGS)
         self.load()
     def load(self):
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            if isinstance(d, dict):
-                for k in DEFAULT_SETTINGS:
-                    if k in d:
-                        self.data[k] = d[k]
-        except Exception:
-            pass
+        d = portable.read_json(self.path)
+        if isinstance(d, dict):
+            # preserve unknown keys (forward compat), migrate stepwise
+            for k, v in d.items():
+                self.data[k] = v
+            if int(d.get("schema_version", 1)) < portable.SCHEMA_VERSION:
+                self.data["schema_version"] = portable.SCHEMA_VERSION
+                self.save()
         return self.data
     def save(self):
         try:
-            if not os.path.isdir(self.dir):
-                os.makedirs(self.dir)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, self.path)
-            return True
+            self.data["schema_version"] = portable.SCHEMA_VERSION
+            return portable.atomic_write_json(self.path, self.data)
         except Exception:
             return False
     def get(self, key, default=None):
@@ -179,13 +163,20 @@ class Settings(object):
     def add_recent(self, path, keep=8):
         if not path:
             return
-        recent = [p for p in self.data.get("recent", []) if p != path]
-        recent.insert(0, path)
+        stored = portable.tokenize(path)
+        recent = [p for p in self.data.get("recent", [])
+                  if portable.detokenize(p) != path]
+        recent.insert(0, stored)
         self.data["recent"] = recent[:keep]
-        self.data["last_video"] = path
+        self.data["last_video"] = stored
         self.save()
     def recent_existing(self):
-        return [p for p in self.data.get("recent", []) if os.path.isfile(p)]
+        out = []
+        for p in self.data.get("recent", []):
+            r = portable.relink(p)
+            if os.path.isfile(r):
+                out.append(r)
+        return out
 
 # ---------------- cache (peaks / thumbnail) ----------------
 def cache_key(path):
@@ -200,6 +191,7 @@ def cache_key(path):
 class Cache(object):
     def __init__(self, directory=None):
         self.dir = os.path.join(directory or data_dir(), "cache")
+        portable.prune_cache(self.dir)
     def _path(self, path, kind):
         return os.path.join(self.dir, cache_key(path) + "." + kind)
     def get_peaks(self, path):
@@ -328,12 +320,11 @@ def scrub(text):
 
 def log_error(directory, message):
     try:
-        if not os.path.isdir(directory):
-            os.makedirs(directory)
-        path = os.path.join(directory, "errors.log")
-        # keep log small on old disks: rotate at ~200KB
-        if os.path.isfile(path) and os.path.getsize(path) > 200000:
-            os.replace(path, path + ".old")
+        log_dir = os.path.join(directory, "logs")
+        if not os.path.isdir(log_dir):
+            os.makedirs(log_dir)
+        portable.rotate_logs(log_dir)
+        path = os.path.join(log_dir, "errors.log")
         with open(path, "a", encoding="utf-8") as f:
             f.write("%s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), scrub(message)[:500]))
         return path
@@ -350,7 +341,7 @@ def error_report(directory, app_version, extra=None):
         for k in sorted(extra):
             lines.append("%s: %s" % (k, scrub(extra[k])))
     try:
-        with open(os.path.join(directory, "errors.log"), "r", encoding="utf-8",
+        with open(os.path.join(directory, "logs", "errors.log"), "r", encoding="utf-8",
                   errors="replace") as f:
             tail = f.read().splitlines()[-15:]
         if tail:

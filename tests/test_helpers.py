@@ -33,10 +33,19 @@ class TestSettingsCache(unittest.TestCase):
         s2 = helpers.Settings(d)
         self.assertEqual(s2.get("theme"), "dark")
         self.assertEqual(s2.get("recent")[0], "/tmp/a.mp4")
-        self.assertTrue(helpers.is_portable(["--portable"], d))
-        open(os.path.join(d, "portable.txt"), "w").close()
-        self.assertTrue(helpers.is_portable([], d))
-        self.assertTrue(helpers.data_dir([], d).startswith(d))
+        self.assertTrue(helpers.is_portable(["--portable"]))
+        # portable root via env: Data/ inside root (App/Data layout)
+        from native_studio import portable
+        root = tempfile.mkdtemp()
+        open(os.path.join(root, "portable.txt"), "w").close()
+        os.environ["FRAME_STUDIO_ROOT"] = root
+        portable._STATE.clear()
+        try:
+            self.assertTrue(helpers.is_portable([]))
+            self.assertEqual(helpers.data_dir([]), os.path.join(root, "Data"))
+        finally:
+            os.environ.pop("FRAME_STUDIO_ROOT", None)
+            portable._STATE.clear()
     def test_cache_roundtrip_and_invalidate(self):
         d = tempfile.mkdtemp(); f = os.path.join(d, "v.mp4")
         with open(f, "wb") as fh: fh.write(b"x" * 100)

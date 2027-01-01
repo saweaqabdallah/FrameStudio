@@ -2,7 +2,8 @@
 """Optional ffmpeg/ffplay integration. Everything degrades honestly if absent."""
 import array, json, os, shutil, subprocess, sys, tempfile
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from . import portable
+APP_DIR = portable.app_dir()
 
 _FIND_CACHE = {}
 def _find(name):
@@ -10,6 +11,7 @@ def _find(name):
     found = None
     for cand in (os.path.join(APP_DIR, "tools", name + ".exe"),
                  os.path.join(APP_DIR, "tools", name),
+                 os.path.join(portable.root_dir(), "tools", name + ".exe"),
                  os.path.join(APP_DIR, name + ".exe")):
         if os.path.isfile(cand): found = cand; break
     if not found: found = shutil.which(name)
@@ -197,3 +199,7 @@ def export_cut_video(video, segments, out_path, lite=True, burn_srt=None, progre
         return False, r.stderr.decode("utf-8", "replace")[-500:]
     except Exception as e:
         return False, str(e)
+
+
+def tool_versions():
+    return {n: _find(n) for n in ("ffmpeg", "ffprobe", "ffplay")}

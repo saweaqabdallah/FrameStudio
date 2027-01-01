@@ -6,6 +6,26 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] — 2027-01-01 — Fully portable (Phase 1)
+
+### Added
+- **Truly portable package**: `FrameStudio.exe` + `App\` + `Data\`
+  (PortableApps-style separation, marker pre-shipped). Extract anywhere,
+  double-click, installs nothing; delete folder = uninstall. All writes
+  go to `Data\`; read-only folder falls back to `%LOCALAPPDATA%\FrameStudio`
+  with an Arabic notice. Relative `${DATA}/${APP}` path tokens + relink,
+  atomic settings with `.bak` + schema_version, cache cap 200MB prune,
+  logs 5x1MB scrubbed, per-Data single instance with file forwarding.
+- **FFmpeg/ffplay/ffprobe bundled** (Gyan 9.1 essentials static, GPLv3):
+  playback/cut/export work with zero downloads — no more «نزّل ffplay».
+  Win7 evidence in `App/tools/BUILD-INFO.txt` (subsystem 5.2, UCRT
+  forwarders bundled, no Win8+ imports; BtbN master rejected for
+  importing WaitOnAddress/SetThreadDescription/ProcessPrng).
+- First-run Arabic welcome + cached self-check «كله جاهز ✔», About/
+  diagnostics with tool versions + open Data folder, check-only update
+  notice (link only, never self-replaces), Arabic SmartScreen/hash
+  guide, minimum-spec box (Win7 x64 / 2GB), SHA256SUMS in package.
+
 ## [1.2.1] — 2027-01-01 — Fast video opening
 
 ### Fixed

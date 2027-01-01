@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QTextEdit, QLineEdit, QSlider,
     QFileDialog, QMessageBox, QCheckBox, QGroupBox, QSplitter, QInputDialog, QDialog,
     QRadioButton, QButtonGroup, QTableView, QMenu, QProgressBar, QStyledItemDelegate, QStyle, QShortcut)
-from . import core, media, transcribe, helpers
+from . import core, media, transcribe, helpers, portable
 
 APP_DIR = media.APP_DIR
 AUTOSAVE = os.path.join(APP_DIR, "autosave-project.json")
@@ -442,7 +442,8 @@ class Main(QMainWindow):
         act("جرّب بمثال", self.open_sample)
         act("الإعدادات (مظهر / خط / لغة)", self.settings_dialog)
         act("اختصارات لوحة المفاتيح", self.shortcuts_dialog)
-        act("عن البرنامج", self.about_dialog)
+        act("عن البرنامج والتشخيص", self.about_dialog)
+        act("فحص تحديثات (رابط بس)", self.check_updates)
         menu.exec_(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
     def show_help_menu(self):
         menu = QMenu(self)
@@ -655,17 +656,66 @@ class Main(QMainWindow):
             done([])
         return base_dir
     def about_dialog(self):
-        dlg = QDialog(self); dlg.setWindowTitle("عن البرنامج"); dlg.resize(480, 360)
+        check = portable.self_check(media.tool_versions())
+        dlg = QDialog(self); dlg.setWindowTitle("عن البرنامج والتشخيص"); dlg.resize(520, 440)
         lay = QVBoxLayout(dlg)
-        lab = QLabel("استوديو الترجمة — Frame Studio Native\n\n"
-                   "برنامج ترجمة فيديو بسيط وخفيف، بيشتغل أوفلاين على أجهزة قديمة.\n"
-                   "١ افتح فيديو ← ٢ اسمع واكتب ← ٣ صدّر\n\n"
-                   "مفتوح المصدر. شكرًا إنك بتستخدمه.")
+        vers = "\n".join("%s: %s" % (k, v or "غير موجود") for k, v in sorted(check["versions"].items()))
+        status = "كله جاهز ✔" if check["ok"] else "في مشكلة: " + "، ".join(check["problems"])
+        lab = QLabel("استوديو الترجمة — Frame Studio Native %s\n\n"
+                   "برنامج ترجمة فيديو بسيط وخفيف، بيشتغل أوفلاين.\n"
+                   "الحد الأدنى: Windows 7 ‏(64-bit)، رام 2GB.\n\n"
+                   "الفحص الذاتي: %s\n%s\n\nمجلد البيانات: %s\n"
+                   "ما تبعتش مجلد Data لحد — فيه مفتاحك لو حفظته.\n"
+                   "مفتوح المصدر (GPL). شكرًا إنك بتستخدمه."
+                   % (portable.VERSION, status, vers, self.settings.dir))
         lab.setWordWrap(True); lay.addWidget(lab)
+        row = QHBoxLayout()
+        open_data = QPushButton("افتح مجلد البيانات")
+        open_data.clicked.connect(lambda: self._open_folder(self.settings.dir)); row.addWidget(open_data)
+        copy = QPushButton("نسخ تقرير تشخيص")
+        copy.clicked.connect(self.copy_error_report); row.addWidget(copy)
+        lay.addLayout(row)
         close = QPushButton("تمام"); close.setObjectName("primary"); close.clicked.connect(dlg.accept)
         lay.addWidget(close); dlg.exec_()
+    def _open_folder(self, folder):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(folder)
+            else:
+                import subprocess; subprocess.Popen(["xdg-open", folder])
+        except Exception:
+            self.toast(folder)
+    def check_updates(self):
+        self.toast("بيفحص التحديثات…")
+        def work(): return portable.check_update()
+        def done(res):
+            tag, url = res
+            if tag and tag.lstrip("v") != portable.VERSION:
+                self.toast("في إصدار جديد %s — من صفحة الإصدارات: %s" % (tag, url))
+            elif tag:
+                self.toast("أنت على أحدث إصدار ✔")
+            else:
+                self.toast("ما قدرش يوصل — افتح صفحة الإصدارات: " + url)
+        self.bg(work, done)
+    def first_run_welcome(self):
+        check = portable.self_check(media.tool_versions())
+        if check["ok"]:
+            line = "كله جاهز ✔ — أدوات الفيديو موجودة جوه البرنامج."
+        else:
+            line = "في حاجة ناقصة في النسخة دي (%s). نزّل النسخة من جديد من صفحة الإصدارات." % "، ".join(check["problems"])
+        if check.get("fallback"):
+            line += "\nالمجلد للقراءة بس، فالإعدادات هتتحفظ في: " + self.settings.dir
+        box = QMessageBox(self); box.setWindowTitle("أهلًا بيك في استوديو الترجمة")
+        box.setText("١ افتح فيديو ← ٢ اسمع واكتب ← ٣ صدّر\n\n"
+                    "كل حاجة جوه المجلد ده: مسحه = إزالة البرنامج.\n" + line)
+        box.addButton("ابدأ", QMessageBox.AcceptRole)
+        sample = box.addButton("جرّب بمثال", QMessageBox.ActionRole)
+        box.exec_()
+        self.settings.set("welcome_seen", True)
+        if box.clickedButton() is sample:
+            self.open_sample()
     def copy_error_report(self):
-        report = helpers.error_report(self.settings.dir, "native",
+        report = helpers.error_report(self.settings.dir, portable.VERSION,
             {"theme": self.settings.get("theme"), "lang": self._lang(),
            "lite": self.settings.get("lite"), "ffmpeg": bool(media.ffmpeg()),
            "cues": len(self.cues)})
@@ -765,18 +815,20 @@ class Main(QMainWindow):
                                                  self.keep_only.isChecked()))
             d["position"] = round(self.position, 3)
             d["selected"] = self.selected()
-            if not os.path.isdir(self.settings.dir): os.makedirs(self.settings.dir)
-            with open(os.path.join(self.settings.dir, "autosave-project.json"), "w",
-                      encoding="utf-8") as f:
-                _json.dump(d, f, ensure_ascii=False)
+            d["video"] = portable.tokenize(d.get("video", ""))
+            d["schema_version"] = portable.SCHEMA_VERSION
+            portable.atomic_write_json(
+                os.path.join(self.settings.dir, "autosave", "project.json"), d)
         except Exception:
             pass
     def _load_autosave(self):
         # smart resume: video + cues + playhead + selected cue, async probe
-        for cand in (os.path.join(self.settings.dir, "autosave-project.json"), AUTOSAVE):
+        for cand in (os.path.join(self.settings.dir, "autosave", "project.json"),
+                     os.path.join(self.settings.dir, "autosave-project.json"), AUTOSAVE):
             try:
                 with open(cand, "r", encoding="utf-8") as f: text = f.read()
                 self.video, self.cues, self.cuts, keep = core.project_from_json(text)
+                self.video = portable.relink(self.video)
                 import json as _json; d = _json.loads(text)
                 self._resume = {"position": float(d.get("position", 0) or 0),
                               "selected": d.get("selected")}
@@ -1186,10 +1238,34 @@ class Main(QMainWindow):
         self.refresh(); self.say(" اتكتبت %d سطر (تراجع متاح)" % len(cues))
 
 def main(argv=None):
+    portable.apply_env()
     app = QApplication(sys.argv)
+    # Single instance per Data folder: named mutex key + QLocalServer
+    # forwarding (QLockFile breaks on non-ASCII hostnames).
+    import hashlib as _h
+    from PyQt5.QtNetwork import QLocalServer, QLocalSocket
+    key = "FrameStudio-" + _h.sha1(portable.data_dir().encode("utf-8")).hexdigest()[:16]
+    sock = QLocalSocket()
+    sock.connectToServer(key)
+    files_arg = [a for a in (argv if argv is not None else sys.argv[1:])
+                 if os.path.isfile(a)]
+    if sock.waitForConnected(300):
+        sock.write(("\n".join(files_arg)).encode("utf-8")); sock.flush()
+        sock.waitForBytesWritten(500); sock.disconnectFromServer()
+        return 0
+    server = QLocalServer()
+    QLocalServer.removeServer(key)
+    server.listen(key)
     win = Main(); win.show()
+    def _forward():
+        conn = server.nextPendingConnection()
+        if conn and conn.waitForReadyRead(500):
+            paths = [p for p in bytes(conn.readAll()).decode("utf-8", "replace").splitlines()
+                     if os.path.isfile(p)]
+            win.raise_(); win.activateWindow()
+            if paths: win.handle_drop(paths)
+    server.newConnection.connect(_forward)
     def _excepthook(exc_type, exc, tb):
-        # scrubbed log only: exception type + message, never key/cue text
         helpers.log_error(win.settings.dir, "crash: %s: %s" % (exc_type.__name__, exc))
         try:
             win.toast("حصلت مشكلة — شغلك محفوظ. من «مساعدة» تقدر تنسخ تقرير الخطأ")
@@ -1197,9 +1273,10 @@ def main(argv=None):
             pass
     sys.excepthook = _excepthook
     argv = argv if argv is not None else sys.argv[1:]
-    files = [a for a in argv if os.path.isfile(a)]
-    if files: win.handle_drop(files)
-    if not win.settings.get("tour_seen") and "--no-tour" not in argv:
+    if files_arg: win.handle_drop(files_arg)
+    if not win.settings.get("welcome_seen") and "--no-tour" not in argv:
+        QTimer.singleShot(500, win.first_run_welcome)
+    elif not win.settings.get("tour_seen") and "--no-tour" not in argv:
         QTimer.singleShot(700, win.start_tour)
     return app.exec_()
 
