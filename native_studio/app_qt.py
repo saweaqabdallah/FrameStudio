@@ -3,13 +3,14 @@
 Simple 3-step flow: افتح فيديو -> اسمع واكتب -> صدّر. Advanced tools tucked away.
 Falls back to Tkinter UI (app.py) if PyQt5 is not installed."""
 import os, sys, threading, time
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QObject, QThread, QAbstractTableModel, QModelIndex, QEvent, QSize
+from PyQt5.QtCore import (Qt, QTimer, pyqtSignal, QObject, QThread, QAbstractTableModel,
+    QModelIndex, QEvent, QSize, QPropertyAnimation, QEasingCurve)
 from PyQt5.QtGui import QPixmap, QPainter, QColor, QFont, QPen, QKeySequence
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QTextEdit, QLineEdit, QSlider,
     QFileDialog, QMessageBox, QCheckBox, QGroupBox, QSplitter, QInputDialog, QDialog,
     QRadioButton, QButtonGroup, QTableView, QMenu, QProgressBar, QStyledItemDelegate, QStyle, QShortcut,
-    QFrame, QComboBox, QScrollArea)
+    QFrame, QComboBox, QScrollArea, QGraphicsOpacityEffect)
 from . import core, media, transcribe, helpers, portable
 
 APP_DIR = media.APP_DIR
@@ -35,7 +36,7 @@ class CueModel(QAbstractTableModel):
     so 5000 cues stay fast on 2GB RAM. Current (playing) row highlighted."""
     def __init__(self):
         super(CueModel, self).__init__(); self.cues = []; self.current = -1
-        self.hi = QColor("#FFF3D6"); self.ink = QColor("#1F2430")
+        self.hi = QColor("#FFF3D6"); self.ink = QColor("#1F2430"); self.pulse = 0.0
     def set_cues(self, cues):
         self.beginResetModel(); self.cues = cues; self.current = -1; self.endResetModel()
     def set_current(self, row):
@@ -76,7 +77,10 @@ class CueDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.State_Selected)
         active = index.row() == getattr(model, "current", -1)
         card = option.rect.adjusted(5, 4, -5, -4)
-        painter.setBrush(QColor(t["cue_hi"] if active else t["surface"]))
+        bg = QColor(t["cue_hi"] if active else t["surface"])
+        if active and getattr(model, "pulse", 0) > 0:
+            bg = bg.lighter(100 + int(28 * model.pulse))
+        painter.setBrush(bg)
         painter.setPen(QPen(QColor(t["accent2"] if selected else
                                    t["primary"] if active else t["border"]),
                             2 if (selected or active) else 1))
@@ -177,6 +181,12 @@ class FilmStrip(Strip):
         self.frames = []  # [(time, QPixmap)]
         self._scaled = {}; self._scaled_size = None
         self.setToolTip("لقطات من الفيديو — دوس أو اسحب للتنقل")
+        self.setMouseTracking(True); self._hover_x = None
+    def mouseMoveEvent(self, e):
+        self._hover_x = e.x(); self.update()
+        Strip.mouseMoveEvent(self, e)
+    def leaveEvent(self, e):
+        self._hover_x = None; self.update()
     def set_frames(self, frames):
         self.frames = []; self._scaled = {}; self._scaled_size = None
         for t, img in frames or []:
@@ -214,6 +224,13 @@ class FilmStrip(Strip):
         for a, b in self.cuts:
             p.fillRect(int(a / dur * w), h - 10,
                        max(2, int((b - a) / dur * w)), 6, QColor("#F26D6D"))
+        if self._hover_x is not None and self.frames:
+            seg = w / float(len(self.frames)); i = int(self._hover_x / max(seg, 1))
+            if 0 <= i < len(self.frames):
+                p.setPen(QPen(QColor("#38C8D8"), 2))
+                p.drawRoundedRect(int(i * seg) + 1, 1, int(seg) - 3, h - 13, 5, 5)
+                p.setPen(QColor("#EEF0F8")); p.setFont(QFont("Tahoma", 10, QFont.Bold))
+                p.drawText(int(i * seg) + 4, h - 14, core.fmt_clock(self.frames[i][0]))
         x = int(self.position / dur * w)
         p.setPen(QPen(QColor("#F5B84C"), 2)); p.drawLine(x, 0, x, h)
         p.end()
@@ -258,10 +275,13 @@ class Main(QMainWindow):
           "QFrame#cuecol{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;}"
           "QFrame#stage{background:%(video)s; border:1px solid %(border)s; border-radius:14px;}"
           "QPushButton{background:%(panel2)s; color:%(ink)s; border:1px solid %(border)s;"
-          " border-radius:9px; padding:7px 13px; min-height:30px; font-weight:bold;}"
+          " border-radius:10px; padding:7px 14px; min-height:32px; font-weight:bold;}"
           "QPushButton:hover{background:%(chip)s; border-color:%(primary)s;}"
+          "QPushButton:pressed{background:%(primary)s; color:white; padding-top:9px; padding-bottom:5px;}"
+          "QPushButton#primary:pressed,QPushButton#accent:pressed,QPushButton#playbtn:pressed{padding-top:9px; padding-bottom:5px;}"
+          "QToolTip{background:%(panel2)s; color:%(ink)s; border:1px solid %(primary)s; border-radius:8px; padding:6px 10px; font-size:13px;}"
           "QPushButton:focus{border:2px solid %(accent2)s;}"
-          "QPushButton:disabled{color:%(faint)s;}"
+          "QPushButton:disabled{color:%(faint)s; background:%(surface)s; border-color:%(border)s;}"
           "QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
           " stop:0 %(primary)s, stop:1 %(primary_dark)s); color:white; border:none;"
           " font-weight:bold; border-radius:9px;}"
@@ -318,10 +338,10 @@ class Main(QMainWindow):
     def _build(self):
         # Full modern web layout: topbar / stage+transport+cutbar+
         # timeline+tabs (scrolls like the web page) | cue column card.
-        self.setMinimumSize(1024, 600)
+        self.setMinimumSize(920, 560)
         self.resize(1280, 800)
         root = QWidget(); self.setCentralWidget(root); self.root = root
-        lay = QVBoxLayout(root); lay.setContentsMargins(14, 10, 14, 8); lay.setSpacing(10)
+        lay = QVBoxLayout(root); lay.setContentsMargins(16, 12, 16, 10); lay.setSpacing(12)
         # ---- topbar (web .topbar) ----
         topbar = self._card("topbar"); lay.addWidget(topbar)
         top_v = QVBoxLayout(topbar); top_v.setContentsMargins(14, 8, 14, 8); top_v.setSpacing(7)
@@ -346,7 +366,8 @@ class Main(QMainWindow):
         for b in (self.home_open, self.open_subs_btn, self.export_btn,
                   self.ai_btn, self.help_btn):
             top.addWidget(b)
-        top2.addStretch(1)
+        self.step_pill = QLabel(); self.step_pill.setAlignment(Qt.AlignCenter)
+        top2.addWidget(self.step_pill); top2.addStretch(1)
         for b in (self.home_sample, self.home_recent, self.lite_btn,
                   self.lang_btn, self.more_btn):
             top2.addWidget(b)
@@ -574,10 +595,34 @@ class Main(QMainWindow):
         self.toast_lbl.setVisible(False); lay.addWidget(self.toast_lbl)
         self._toast_timer = QTimer(self); self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(lambda: self.toast_lbl.setVisible(False))
-        self._install_shortcuts(); self.retranslate(); self.apply_theme()
+        self._install_shortcuts(); self._apply_tooltips(); self.retranslate(); self.apply_theme()
+    def _apply_tooltips(self):
+        tips = {
+         "home_open": "افتح فيديو من جهازك (Ctrl+O)", "open_subs_btn": "افتح ملف ترجمة جاهز SRT أو VTT",
+         "home_sample": "جرّب بمثال جاهز من غير ما تفتح ملفاتك",
+         "home_recent": "آخر فيديوهات فتحتها", "export_btn": "صدّر الترجمة (Ctrl+S)",
+         "ai_btn": "اسمع واكتب الترجمة بالذكاء", "lite_btn": "وضع خفيف للأجهزة القديمة: حركة وموجة أقل",
+         "lang_btn": "بدّل اللغة عربي / English", "more_btn": "أدوات أكثر",
+         "help_btn": "مساعدة واختصارات لوحة المفاتيح", "play_btn": "شغّل / وقّف (مسافة)",
+         "seek": "اسحب للتنقل في الفيديو", "speed_combo": "سرعة التشغيل",
+         "loop_btn": "كرّر السطر الحالي", "in_btn": "علّم بداية القطع (I)",
+         "out_btn": "علّم نهاية القطع (O)", "add_cut_btn": "اقطع الجزء المعلّم",
+         "export_video_btn": "صدّر الفيديو بعد القص", "silence_btn": "اكتشف أجزاء الصمت",
+         "timing_btn": "حسّن توقيت الأسطر تلقائيًا", "asr_btn": "اسمع واكتب الترجمة",
+         "wave_btn": "أظهر أو اخفي الموجة الصوتية", "search_box": "ابحث في نص الأسطر",
+         "new_cue_btn": "أضف سطر ترجمة جديد", "undo_btn": "تراجع (Ctrl+Z)",
+         "redo_btn": "إعادة (Ctrl+Y)", "del_cue_btn": "احذف السطر المختار",
+         "apply_edit_btn": "طبّق التعديل (Enter)", "zoom_slider": "تكبير الخط الزمني",
+         "prev_cue_btn": "السطر اللي قبله (↑)", "next_cue_btn": "السطر اللي بعده (↓)",
+         "back_btn": "ارجع ٠٫١ ثانية", "fwd_btn": "قدّم ٠٫١ ثانية",
+         "clear_range_btn": "امسح تعليم بداية/نهاية القطع"}
+        for attr, tip in tips.items():
+            w = getattr(self, attr, None)
+            if w is not None and not w.toolTip():
+                w.setToolTip(tip)
     def resizeEvent(self, event):
         QMainWindow.resizeEvent(self, event)
-        narrow = self.width() < 1150
+        narrow = self.width() < 1150; tiny = self.width() < 1000
         if hasattr(self, "badge"):
             self.badge.setVisible(not narrow)
             self.project_name.setVisible(not narrow)
@@ -585,6 +630,11 @@ class Main(QMainWindow):
             self.next_cue_btn.setVisible(not narrow)
             self.back_btn.setVisible(not narrow)
             self.fwd_btn.setVisible(not narrow)
+            self.open_subs_btn.setVisible(not tiny)
+            self.home_sample.setVisible(not tiny)
+            self.step_pill.setVisible(not tiny)
+            self.stage.setMinimumHeight(200 if tiny else 262)
+            self.preview.setMinimumHeight(200 if tiny else 262)
         self._place_overlays()
     def _place_overlays(self):
         if not hasattr(self, "stage"):
@@ -602,6 +652,7 @@ class Main(QMainWindow):
         for k, b in self.tab_btns.items():
             b.setObjectName("tabon" if k == key else "tab")
             b.setStyleSheet(b.styleSheet())
+        self._fade_in(self.tab_panels[key], 160)
         if key == "stats": self._update_stats()
         if key == "qa": self._update_qa()
     def _update_qa(self):
@@ -659,9 +710,16 @@ class Main(QMainWindow):
     def _clear_range(self):
         self.mark_in = self.mark_out = None; self.range_lbl.setText("")
     def _apply_search(self, text):
-        q = (text or "").strip().lower()
+        q = (text or "").strip().lower(); shown = 0
         for i, c in enumerate(self.cues):
-            self.table.setRowHidden(i, bool(q) and q not in c.text.lower())
+            hide = bool(q) and q not in c.text.lower()
+            self.table.setRowHidden(i, hide); shown += 0 if hide else 1
+        if q and self.cues and shown == 0:
+            self.empty_cues_lbl.setText("مفيش سطر فيه «%s» — جرّب كلمة تانية أو امسح البحث" % text.strip())
+            self.empty_cues_lbl.setVisible(True)
+        elif hasattr(self, "empty_cues_lbl"):
+            self.empty_cues_lbl.setText(self.tr("empty_cues"))
+            self.empty_cues_lbl.setVisible(not self.cues)
     def redo(self):
         stack = getattr(self, "redo_stack", [])
         if stack:
@@ -670,7 +728,8 @@ class Main(QMainWindow):
     def _install_shortcuts(self):
         def sc(keys, fn):
             s = QShortcut(QKeySequence(keys), self); s.activated.connect(fn); return s
-        sc("Ctrl+Z", self.undo); sc("Ctrl+O", self.open_video)
+        sc("Ctrl+Z", self.undo); sc("Ctrl+Y", self.redo); sc("Ctrl+O", self.open_video)
+        sc("Ctrl+/", self.shortcuts_dialog); sc("F1", self.shortcuts_dialog)
         sc("Ctrl+S", self.export_sheet); sc("Ctrl+E", self.export_sheet)
         sc("Right", lambda: self.seek_to(min(self.position + 5, self.duration or 1e9)))
         sc("Left", lambda: self.seek_to(max(0.0, self.position - 5)))
@@ -766,6 +825,15 @@ class Main(QMainWindow):
         self.home_zone.setVisible(not self.video)
         self.cue_now.setVisible(bool(self.video and self.cue_now.text()))
         self.empty_cues_lbl.setVisible(not self.cues)
+        if hasattr(self, "step_pill"):
+            ar = self._lang() == "ar"; step = self.current_step()
+            labels = ("١ افتح فيديو", "٢ اسمع واكتب", "٣ صدّر") if ar else ("1 Open", "2 Listen", "3 Export")
+            self.step_pill.setText("   ←   ".join(
+                ("● " + l) if i + 1 == step else l for i, l in enumerate(labels)))
+            t = self._t()
+            self.step_pill.setStyleSheet(
+                "background:%s; color:%s; font-weight:bold; padding:6px 14px; border-radius:14px;"
+                % (t["chip"], t["primary_ink"]))
         n = helpers.arabic_digits(len(self.cues)) if self._lang() == "ar" else len(self.cues)
         self.cues_lbl.setText("%s سطر" % n if self._lang() == "ar" else "%s cues" % n)
         self._place_overlays()
@@ -781,8 +849,25 @@ class Main(QMainWindow):
         if step == 1: self.open_sample()
         elif step == 2: self.open_video()
         else: self.auto_subtitles()
+    def _anim_on(self):
+        return bool(self.settings.get("animations", True)) and not self.settings.get("lite")
+    def _fade_in(self, widget, ms=180):
+        """Simple fade; no-op in lite/reduced-motion. Effect removed after
+        so Win7 never keeps paying for it."""
+        if not self._anim_on() or widget is None:
+            return
+        try:
+            eff = QGraphicsOpacityEffect(widget); widget.setGraphicsEffect(eff)
+            anim = QPropertyAnimation(eff, b"opacity", widget)
+            anim.setDuration(ms); anim.setStartValue(0.25); anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+            anim.finished.connect(lambda w=widget: w.setGraphicsEffect(None))
+            self._anims = getattr(self, "_anims", []) + [anim]; anim.start()
+        except Exception:
+            pass
     def toast(self, msg):
         self.toast_lbl.setText(msg); self.toast_lbl.setVisible(True)
+        self._fade_in(self.toast_lbl, 200)
         self._toast_timer.start(3500); self.say(msg)
     def confirm(self, title, msg, verb):
         """Verb-labelled confirm: buttons restate the answer, never Yes/No."""
@@ -910,6 +995,9 @@ class Main(QMainWindow):
         lite = QCheckBox("وضع خفيف (من غير موجة تلقائية — أسرع على الأجهزة القديمة)")
         lite.setChecked(bool(self.settings.get("lite")))
         lite.toggled.connect(lambda on: self.settings.set("lite", bool(on))); lay.addWidget(lite)
+        anim = QCheckBox("حركات بسيطة (ظهور ناعم ونبض خفيف — بتقف في الوضع الخفيف)")
+        anim.setChecked(bool(self.settings.get("animations", True)))
+        anim.toggled.connect(lambda on: self.settings.set("animations", bool(on))); lay.addWidget(anim)
         note = QLabel("الإعدادات بتتحفظ " + ("جنب البرنامج (وضع محمول)" if helpers.is_portable()
                                              else "في مجلد بيانات البرنامج"))
         note.setWordWrap(True); lay.addWidget(note)
@@ -919,7 +1007,8 @@ class Main(QMainWindow):
         rows = [("مسافة", "شغّل / وقّف"), ("Ctrl+O", "افتح فيديو"), ("Ctrl+S / Ctrl+E", "صدّر الترجمة"),
                 ("Ctrl+Z", "تراجع"), ("← / →", "٥ ثواني ورا / قدام"),
                 ("↑ / ↓", "السطر اللي قبله / بعده"), ("Enter في صندوق التعديل", "طبّق التعديل"),
-                ("I / O", "بداية / نهاية قطع"), ("Esc", "اقفل الورقة")]
+                ("I / O", "بداية / نهاية قطع"), ("Ctrl+Y", "إعادة"),
+                ("Ctrl+/ أو F1", "ورقة الاختصارات دي"), ("Esc", "اقفل الورقة")]
         dlg = QDialog(self); dlg.setWindowTitle("اختصارات لوحة المفاتيح"); dlg.resize(440, 420)
         lay = QVBoxLayout(dlg)
         for key, what in rows:
@@ -932,7 +1021,8 @@ class Main(QMainWindow):
         has = bool(transcribe.saved_gemini_key())
         info = QLabel(("المفتاح محفوظ عندك على الجهاز." if has else "لسه مفيش مفتاح محفوظ.") +
                     "\nالبرنامج بيشتغل أوفلاين من غيره. المفتاح بيتحفظ على جهازك بس،"
-                    " ومش بيظهر ولا بيتبعت لأي حد غير جوجل وقت ما تختار السماع الأونلاين بنفسك.")
+                    " ومش بيظهر ولا بيتبعت لأي حد غير جوجل وقت ما تختار السماع الأونلاين بنفسك."
+                    "\n⚠ ما تشاركش مجلد Data ولا ملف config.json مع أي حد — فيه مفتاحك.")
         info.setWordWrap(True); lay.addWidget(info)
         field = QLineEdit(); field.setEchoMode(QLineEdit.Password)
         field.setPlaceholderText("الصق المفتاح هنا"); lay.addWidget(field)
@@ -1289,21 +1379,55 @@ class Main(QMainWindow):
         self.cue_now.setVisible(bool(self.video and cur >= 0))
         if hasattr(self, "cue_model"):
             prev = self.cue_model.current; self.cue_model.set_current(cur)
+            if cur >= 0 and cur != prev and self._anim_on():
+                self._pulse_cue()
             if cur >= 0 and cur != prev and self.play_proc and self.autoscroll_chk.isChecked():
                 self.table.scrollTo(self.cue_model.index(cur, 0))
         if self.duration: self.seek.setValue(int(self.position / self.duration * 1000))
         for strip in (self.timeline, self.wave, self.film):
             strip.position = self.position; strip.update()
+    def _shimmer(self, on):
+        """Progress shimmer: alternate chunk gradient twice a second,
+        only while work runs and animations are on."""
+        if getattr(self, "_shimmer_timer", None) is None:
+            self._shimmer_timer = QTimer(self); self._shimmer_phase = False
+            def tick():
+                self._shimmer_phase = not self._shimmer_phase
+                t = self._t(); a, b = ((t["primary"], t["accent2"]) if self._shimmer_phase
+                                       else (t["accent2"], t["primary"]))
+                self.progress.setStyleSheet(
+                    "QProgressBar{background:%s;border:none;border-radius:6px;}"
+                    "QProgressBar::chunk{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+                    "stop:0 %s,stop:1 %s);border-radius:6px;}" % (t["surface"], a, b))
+            self._shimmer_timer.timeout.connect(tick)
+        if on and self._anim_on(): self._shimmer_timer.start(450)
+        else: self._shimmer_timer.stop(); self.progress.setStyleSheet("")
+    def _pulse_cue(self):
+        # 6 short steps then stop: a gentle highlight pulse, no idle CPU.
+        if getattr(self, "_pulse_timer", None) is None:
+            self._pulse_timer = QTimer(self); self._pulse_step = 0
+            def step():
+                self._pulse_step += 1
+                self.cue_model.pulse = max(0.0, 1.0 - self._pulse_step / 6.0)
+                cur = self.cue_model.current
+                if 0 <= cur < len(self.cues):
+                    self.cue_model.dataChanged.emit(self.cue_model.index(cur, 0),
+                                                    self.cue_model.index(cur, 0))
+                if self._pulse_step >= 6:
+                    self._pulse_timer.stop(); self.cue_model.pulse = 0.0
+            self._pulse_timer.timeout.connect(step)
+        self._pulse_step = 0; self.cue_model.pulse = 1.0
+        self._pulse_timer.start(45)
     def bg(self, work, done, busy=True):
         worker = Worker(work); self._workers.append(worker)
         if busy:
             self.progress.setVisible(True); self.progress_lbl.setVisible(True)
-            self.cancel_btn.setVisible(True)
+            self.cancel_btn.setVisible(True); self._shimmer(True)
         def _done(result, w=worker):
             if w in self._workers: self._workers.remove(w)
             if not self._workers:
                 self.progress.setVisible(False); self.progress_lbl.setVisible(False)
-                self.cancel_btn.setVisible(False)
+                self.cancel_btn.setVisible(False); self._shimmer(False)
             if isinstance(result, tuple) and result and result[0] == "__error__":
                 helpers.log_error(self.settings.dir, "worker: " + str(result[1]))
                 self.show_error("ترجمتك زي ما هي، ما اتغيّرش حاجة.")
@@ -1410,12 +1534,19 @@ class Main(QMainWindow):
         self.snapshot(); self.cues = cues; self.sub_path = path; self.refresh()
         self.say("اتفتحت الترجمة: %s سطر" % helpers.arabic_digits(len(cues)))
     # ---- drag & drop everywhere ----
+    def _drag_highlight(self, on):
+        t = self._t()
+        self.stage.setStyleSheet(
+            "QFrame#stage{background:%s; border:2px dashed %s; border-radius:14px;}"
+            % (t["video"], t["accent2"] if on else t["border"]))
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction(); self.drop_hint.setVisible(True)
-    def dragLeaveEvent(self, e): self.drop_hint.setVisible(False)
+            self._fade_in(self.drop_hint, 140); self._drag_highlight(True)
+    def dragLeaveEvent(self, e):
+        self.drop_hint.setVisible(False); self._drag_highlight(False)
     def dropEvent(self, e):
-        self.drop_hint.setVisible(False)
+        self.drop_hint.setVisible(False); self._drag_highlight(False)
         paths = [u.toLocalFile() for u in e.mimeData().urls() if u.toLocalFile()]
         if paths: self.handle_drop(paths)
     def handle_drop(self, paths):
@@ -1693,17 +1824,13 @@ class Main(QMainWindow):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         self.say(" بينزّل نموذج Vosk…")
         def work():
-            ok, msg = transcribe.download_model(vosk_engine.VOSK_MODEL["url"], dest)
-            if ok:
-                import hashlib
-                h = hashlib.sha256()
-                with open(dest, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1 << 20), b""):
-                        h.update(chunk)
-                if h.hexdigest() != vosk_engine.VOSK_MODEL["sha256"]:
-                    return False, "sha-mismatch"
+            ok, msg = transcribe.download_model(
+                vosk_engine.VOSK_MODEL["url"], dest,
+                sha256=vosk_engine.VOSK_MODEL["sha256"])
             if ok:
                 ok, msg = transcribe.install_model_zip(dest)
+                try: os.remove(dest)  # model extracted; zip not needed
+                except OSError: pass
             return ok, msg
         def done(res):
             if res[0]:
@@ -1721,16 +1848,7 @@ class Main(QMainWindow):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         self.say(" بينزّل نموذج Whisper…")
         def work():
-            ok, msg = transcribe.download_model(m["url"], dest)
-            if ok:
-                import hashlib
-                h = hashlib.sha256()
-                with open(dest, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1 << 20), b""):
-                        h.update(chunk)
-                if h.hexdigest() != m["sha256"]:
-                    return False, "sha-mismatch"
-            return ok, msg
+            return transcribe.download_model(m["url"], dest, sha256=m["sha256"])
         def done(res):
             if res[0]:
                 self.say(" نموذج Whisper جاهز — السماع أوفلاين دلوقتي")
@@ -1744,9 +1862,12 @@ class Main(QMainWindow):
         if not path:
             return
         if path.lower().endswith(".bin"):
+            if os.path.getsize(path) < 10 * 1024 * 1024:
+                self.say(" الملف ده صغير أوي على نموذج Whisper — شكله ناقص"); return
             dest = os.path.join(portable.data_dir(), "models", os.path.basename(path))
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            import shutil; shutil.copyfile(path, dest)
+            import shutil; shutil.copyfile(path, dest + ".part")
+            os.replace(dest + ".part", dest)
             self.say(" نموذج Whisper اتستورد: " + os.path.basename(path)); return
         ok, msg = transcribe.install_model_zip(path)
         self.say(" النموذج اتستورد" if ok else " الاستيراد فشل: " + msg)
@@ -1767,7 +1888,7 @@ class Main(QMainWindow):
               transcribe.gemini_error_ar(msg) if msg in (
                   "no-key", "quota", "key-rejected", "parse_error",
                   "no-speech", "network", "tls", "model",
-                  "ffmpeg-needed", "ffmpeg-failed", "vosk-model-missing", "vosk-lib-missing", "whisper-not-installed")
+                  "ffmpeg-needed", "ffmpeg-failed", "duration-unknown", "vosk-model-missing", "vosk-lib-missing", "whisper-not-installed")
               else "ما قدرش يكتب ترجمة (%s). جرّب محرك تاني." % msg)
             self.say(" فشل السماع: " + msg); return
         preview = "\n".join("%s  %s" % (core.fmt_clock(c.start), c.text.replace("\n", " "))

@@ -4,10 +4,15 @@ Python 3.8+ stdlib only. ffmpeg/ffplay optional for video preview/export."""
 import os, queue, sys, threading, time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
-from . import core, media, transcribe
+from . import core, media, portable, transcribe
 
 APP_DIR = media.APP_DIR
-AUTOSAVE = os.path.join(APP_DIR, "autosave-project.json")
+AUTOSAVE_LEGACY = os.path.join(APP_DIR, "autosave-project.json")
+
+
+def autosave_path():
+    """All writes in Data/ (portable rule), never beside the app."""
+    return os.path.join(portable.data_dir(), "autosave", "project.json")
 
 L = {
  "title": "Frame Studio Native — استوديو الترجمة",
@@ -117,13 +122,21 @@ class App(object):
         return self.tree.index(sel[0]) if sel else None
     def autosave(self):
         try:
-            with open(AUTOSAVE, "w", encoding="utf-8") as f:
+            path = autosave_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(core.project_to_json(self.video, self.cues, self.cuts, self.keep_only.get()))
+            self._autosave_warned = False
         except Exception:
-            pass
+            if not getattr(self, "_autosave_warned", False):
+                self._autosave_warned = True
+                self.say("⚠ ما قدرتش أحفظ نسخة احتياطية تلقائية — احفظ الترجمة بنفسك")
     def _load_autosave(self):
         try:
-            with open(AUTOSAVE, "r", encoding="utf-8") as f:
+            cand = autosave_path()
+            if not os.path.isfile(cand):
+                cand = AUTOSAVE_LEGACY
+            with open(cand, "r", encoding="utf-8") as f:
                 self.video, self.cues, self.cuts, keep = core.project_from_json(f.read())
             self.keep_only.set(keep)
             if self.video and os.path.isfile(self.video):

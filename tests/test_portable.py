@@ -24,15 +24,15 @@ class PortableTests(unittest.TestCase):
         self.assertFalse(portable.data_fallback_used())
 
     def test_readonly_fallback(self):
-        os.chmod(self.tmp, 0o500)
-        try:
-            if os.geteuid() == 0:
-                self.skipTest("root ignores readonly")
-            d = portable.data_dir(environ={"LOCALAPPDATA": self.tmp + "-fb"})
-            self.assertTrue(portable.data_fallback_used())
-            self.assertIn("FrameStudio", d)
-        finally:
-            os.chmod(self.tmp, 0o700)
+        # Windows-appropriate: chmod/read-only bits do not block writes
+        # there (and os.geteuid does not exist). A regular FILE named
+        # Data blocks folder creation on every OS, incl. Windows.
+        with open(os.path.join(self.tmp, "Data"), "w") as fh:
+            fh.write("blocked")
+        d = portable.data_dir(environ={"FRAME_STUDIO_ROOT": self.tmp,
+                                   "LOCALAPPDATA": self.tmp + "-fb"})
+        self.assertTrue(portable.data_fallback_used())
+        self.assertIn("FrameStudio", d)
 
     def test_tokens_roundtrip_and_relink(self):
         d = portable.data_dir()

@@ -2,7 +2,7 @@
 """Auto-subtitles: offline whisper.cpp / Vosk if user installed them;
 optional ONLINE Gemini using the key halwa saved in the web app config.
 Core app never needs any of this. Keys are never logged or echoed."""
-import base64, glob, json, os, re, ssl, subprocess, sys, tempfile, urllib.request, urllib.error
+import base64, glob, hashlib, json, os, re, shutil, ssl, subprocess, sys, tempfile, urllib.request, urllib.error
 from . import core, media, portable
 
 APP_DIR = media.APP_DIR
@@ -28,9 +28,18 @@ def find_whisper():
     return shutil.which("whisper-cli")
 
 def find_whisper_model():
+    # Ignore partial/corrupt leftovers: .part files never match, and a
+    # real ggml model is tens of MB (tiny is 31MB), so tiny stubs from
+    # an interrupted download must not look "installed".
     models = sorted(glob.glob(os.path.join(portable.data_dir(), "models", "ggml*.bin")))
     models += sorted(glob.glob(os.path.join(APP_DIR, "models", "ggml*.bin")))
-    return models[0] if models else None
+    for m in models:
+        try:
+            if os.path.getsize(m) >= 10 * 1024 * 1024:
+                return m
+        except OSError:
+            continue
+    return None
 
 def find_vosk_model():
     for d in sorted(glob.glob(os.path.join(portable.data_dir(), "models", "vosk*"))) + sorted(glob.glob(os.path.join(APP_DIR, "models", "vosk*"))):
@@ -41,31 +50,71 @@ def offline_status():
     return {"whisper": find_whisper(), "whisper_model": find_whisper_model(),
             "vosk_model": find_vosk_model()}
 
+def _cleanup_tmp(tmp):
+    """Extracted audio is private: always delete the ASR temp folder."""
+    if os.path.isdir(tmp):
+        shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        try: os.remove(tmp)
+        except OSError: pass
+
+
 def transcribe_whisper(video, language="auto"):
     exe, model = find_whisper(), find_whisper_model()
     if not exe or not model: return None, "whisper-not-installed"
     tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
-    wav = os.path.join(tmp, "audio.wav")
-    if not media.extract_wav16k(video, wav): return None, "ffmpeg-needed"
-    out_base = os.path.join(tmp, "out")
-    cmd = [exe, "-m", model, "-f", wav, "-osrt", "-of", out_base, "-l", language, "-t", "2"]
-    kw = {}
-    if sys.platform.startswith("win"):
-        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=7200, **kw)
-    except Exception as e:
-        return None, str(e)
-    srt = out_base + ".srt"
-    if r.returncode != 0 or not os.path.isfile(srt):
-        return None, "whisper-failed: " + r.stderr.decode("utf-8", "replace")[-300:]
-    with open(srt, "r", encoding="utf-8", errors="replace") as f:
-        return core.organize_cues(core.parse_srt(f.read())), "ok"
+        wav = os.path.join(tmp, "audio.wav")
+        if not media.extract_wav16k(video, wav): return None, "ffmpeg-needed"
+        out_base = os.path.join(tmp, "out")
+        cmd = [exe, "-m", model, "-f", wav, "-osrt", "-of", out_base, "-l", language, "-t", "2"]
+        kw = {}
+        if sys.platform.startswith("win"):
+            kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=7200, **kw)
+        except Exception as e:
+            return None, str(e)
+        srt = out_base + ".srt"
+        if r.returncode != 0 or not os.path.isfile(srt):
+            return None, "whisper-failed: " + r.stderr.decode("utf-8", "replace")[-300:]
+        with open(srt, "r", encoding="utf-8", errors="replace") as f:
+            return core.organize_cues(core.parse_srt(f.read())), "ok"
+    finally:
+        _cleanup_tmp(tmp)
 
 def transcribe_vosk(video):
     """Offline Vosk via bundled libvosk + Data/models model. (cues, msg)"""
     from . import vosk_engine
     return vosk_engine.transcribe(video)
+
+def _dpapi(data, protect=True):
+    """Windows DPAPI (crypt32, present since Win7): encrypt/decrypt for
+    the current user only. Returns bytes or None off Windows/on error.
+    A copied Data folder then does NOT expose the key on another PC."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        class Blob(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD),
+                        ("pbData", ctypes.POINTER(ctypes.c_char))]
+        buf = ctypes.create_string_buffer(data, len(data))
+        src = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        dst = Blob()
+        crypt32 = ctypes.windll.crypt32
+        fn = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
+        if not fn(ctypes.byref(src), None, None, None, None, 0,
+                  ctypes.byref(dst)):
+            return None
+        try:
+            return ctypes.string_at(dst.pbData, dst.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(dst.pbData)
+    except Exception:
+        return None
+
 
 def saved_gemini_key():
     paths = [key_config_path()]
@@ -76,6 +125,11 @@ def saved_gemini_key():
         try:
             with open(p, "r", encoding="utf-8") as f:
                 d = json.load(f)
+            enc = d.get("gemini_api_key_dpapi")
+            if enc:
+                raw = _dpapi(base64.b64decode(enc), protect=False)
+                if raw:
+                    return raw.decode("utf-8").strip()
             key = (d.get("gemini_api_key") or d.get("api_key") or "").strip()
             if key: return key
         except Exception:
@@ -97,7 +151,14 @@ def save_gemini_key(key):
         d = {}
         if os.path.isfile(path):
             with open(path, "r", encoding="utf-8") as f: d = json.load(f)
-        d["gemini_api_key"] = key
+        enc = _dpapi(key.encode("utf-8"), protect=True)
+        if enc:
+            d["gemini_api_key_dpapi"] = base64.b64encode(enc).decode("ascii")
+            d.pop("gemini_api_key", None); d.pop("api_key", None)
+        else:
+            # Non-Windows: plaintext in Data/config.json (chmod 600).
+            # UI/README warn: never share the Data folder.
+            d["gemini_api_key"] = key
         folder = os.path.dirname(path)
         if not os.path.isdir(folder): os.makedirs(folder)
         with open(path, "w", encoding="utf-8") as f: json.dump(d, f)
@@ -234,6 +295,7 @@ def gemini_error_ar(code):
         "no-key": "مفيش مفتاح Gemini محفوظ. الصقه في إعدادات المفتاح الأول.",
         "ffmpeg-needed": "أدوات الفيديو ناقصة من النسخة دي. نزّل النسخة من جديد.",
         "ffmpeg-failed": "ما قدرتش أطلع الصوت من الفيديو ده.",
+        "duration-unknown": "ما عرفتش طول الفيديو، فمش هسمع أول دقيقتين بس وأسكت. افتح الفيديو من جديد أو جرّب محرك أوفلاين.",
         "parse_error": "Gemini رد بس الرد ما اتقراش. جرّب تاني أو جرّب محرك أوفلاين.",
         "no-speech": "ما سمعتش كلام واضح في الفيديو. لو فيه كلام فعلًا، جرّب محرك تاني.",
         "quota": "حصة Gemini المجانية خلصت دلوقتي. استنى شوية أو جرّب أوفلاين.",
@@ -280,14 +342,25 @@ def transcribe_gemini(video, duration, language="auto", progress=None):
     key = saved_gemini_key()
     if not key: return None, "no-key"
     if not media.ffmpeg(): return None, "ffmpeg-needed"
+    if not duration:
+        duration = media.probe_duration(video)
+    if not duration:
+        return None, "duration-unknown"  # never silently take 120s only
     chunk, overlap = 120.0, 2.0
     step = chunk - overlap
     cues = []; tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
+    try:
+        return _transcribe_gemini_chunks(video, duration, language, progress, key, tmp, chunk, step)
+    finally:
+        _cleanup_tmp(tmp)
+
+
+def _transcribe_gemini_chunks(video, duration, language, progress, key, tmp, chunk, step):
+    cues = []
     starts = []
     t = 0.0
-    while not duration or t < duration:
+    while t < duration:
         starts.append(t)
-        if not duration: break
         t += step
     for si, start in enumerate(starts):
         wav = os.path.join(tmp, "c%d.wav" % si)
@@ -335,23 +408,35 @@ def transcribe_gemini(video, duration, language="auto", progress=None):
     return core.organize_cues(cues), "ok"
 
 
-def download_model(url, dest_zip, progress=None):
-    """Stream download with progress; returns (ok, msg)."""
-    import urllib.request
+def download_model(url, dest, progress=None, sha256=None):
+    """Atomic stream download: writes dest+'.part', verifies size and
+    SHA-256 when given, then renames. A failed/partial/mismatched
+    download is deleted and never looks installed. (ok, msg)"""
+    part = dest + ".part"
     try:
+        folder = os.path.dirname(dest)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
         req = urllib.request.Request(url, headers={"User-Agent": "FrameStudio"})
-        with urllib.request.urlopen(req, timeout=60) as r, open(dest_zip, "wb") as f:
+        h = hashlib.sha256(); done = 0
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
-            done = 0
             while True:
                 chunk = r.read(1 << 18)
                 if not chunk:
                     break
-                f.write(chunk); done += len(chunk)
+                f.write(chunk); h.update(chunk); done += len(chunk)
                 if progress and total:
                     progress(done / float(total))
+        if total and done != total:
+            raise IOError("short download %d/%d" % (done, total))
+        if sha256 and h.hexdigest() != sha256:
+            _cleanup_tmp(part)
+            return False, "sha-mismatch"
+        os.replace(part, dest)
         return True, "ok"
     except Exception as e:
+        _cleanup_tmp(part)
         return False, "network: %s" % type(e).__name__
 
 

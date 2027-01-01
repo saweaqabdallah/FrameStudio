@@ -6,6 +6,58 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.3] — 2027-01-01 — Tester fixes tour 3 (key/Tk/Vosk docs)
+### Fixed
+- Gemini key on Windows now DPAPI-encrypted (crypt32, Win7-safe,
+  per-user) in Data/config.json; plaintext legacy still read and
+  migrated on save. Key dialog + README warn in Arabic: never share
+  the Data folder.
+- Tk fallback autosave moved from beside the app into
+  Data/autosave/project.json (legacy file still loaded); failure is
+  surfaced in the status bar instead of swallowed.
+- Vosk: lib discovery also checks pip `vosk` package; README corrected
+  (library bundled portable, Arabic model 318MB once — not ~50MB).
+
+## [1.4.2] — 2027-01-01 — Tester fixes tour 2 (atomic models)
+### Fixed
+- Model downloads are atomic: stream to `.part`, verify size +
+  SHA-256, rename; failed/short/mismatched downloads are deleted and
+  never look installed. Whisper finder ignores `.part` and <10MB
+  stubs; imported `.bin` copied via `.part` with size sanity; Vosk
+  zip removed after successful extract.
+
+## [1.4.1] — 2027-01-01 — Tester fixes tour 1 (P1 + privacy)
+### Fixed
+- `test_readonly_fallback` no longer calls Unix-only `os.geteuid()`
+  (errored on Windows) nor relies on chmod; a file named Data blocks
+  creation on every OS, exercising the real fallback path.
+- ASR temp WAVs (Gemini/Whisper/Vosk) always deleted in `finally` —
+  extracted private audio no longer lingers in Data/tmp.
+- Gemini with unknown duration now probes first and, if still
+  unknown, returns Arabic `duration-unknown` instead of silently
+  transcribing only the first 120 seconds.
+
+## [1.4.0] — 2027-01-01 — UX flows tour 3 (modern look complete)
+### Added
+- Step pill (١ افتح ← ٢ اسمع واكتب ← ٣ صدّر) highlighting current step;
+  search no-results state; drag-over dashed stage highlight + fade;
+  Ctrl+Y redo, Ctrl+/ and F1 open shortcuts sheet; responsive down to
+  920px (secondary controls hide, stage shrinks) for small Win7 screens.
+
+## [1.3.9] — 2027-01-01 — Simple animations tour 2
+### Added
+- Fade-in for toast/tab panels, cue highlight pulse (6 steps, stops),
+  filmstrip hover frame + time, progress shimmer while busy, button
+  pressed dip. Settings toggle; lite mode disables all motion;
+  no idle timers, effects removed after finishing (Win7-safe).
+
+## [1.3.8] — 2027-01-01 — Modern polish tour 1
+### Changed
+- Design tokens (spacing/radius/type) in helpers.DESIGN; button
+  pressed/disabled/hover, tooltip, menu-disabled, scrollbar-hover and
+  input-disabled states; Arabic tooltips on every main control;
+  Tahoma-safe symbols only. No function change.
+
 ## [1.3.7] — 2027-01-01 — Extraction slimming A1 (Round 5)
 
 ### Changed

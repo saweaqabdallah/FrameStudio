@@ -3,7 +3,7 @@
 subsystem 5.2, msvcrt only). No cffi/requests/tqdm dependencies.
 Model lives in Data/models (never in main zip), downloaded/imported
 by the user with size shown first."""
-import ctypes, glob, json, os, sys
+import ctypes, glob, json, os, shutil, sys
 from . import core, media, portable
 
 VOSK_MODEL = {
@@ -20,6 +20,15 @@ def find_libvosk():
     roots = [os.path.join(media.APP_DIR, "tools", "vosk"),
              os.path.join(media.APP_DIR, "tools"),
              os.path.join(portable.data_dir(), "models")]
+    # Source installs: `pip install vosk` puts libvosk in site-packages.
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec("vosk")
+        if spec and spec.submodule_search_locations:
+            roots += list(spec.submodule_search_locations)
+    except Exception:
+        pass
+    roots += [os.path.join(p, "vosk") for p in sys.path if p]
     for root in roots:
         for name in names:
             p = os.path.join(root, name)
@@ -93,8 +102,16 @@ def transcribe(video, progress=None):
         return None, "vosk-model-missing"
     if not media.ffmpeg():
         return None, "ffmpeg-needed"
-    import tempfile, wave
+    import tempfile
     tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
+    try:
+        return _transcribe_in_tmp(video, progress, lib_path, model_dir, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)  # extracted audio is private
+
+
+def _transcribe_in_tmp(video, progress, lib_path, model_dir, tmp):
+    import wave
     wav = os.path.join(tmp, "audio.wav")
     if not media.extract_wav16k(video, wav):
         return None, "ffmpeg-failed"

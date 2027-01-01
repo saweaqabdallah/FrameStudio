@@ -78,7 +78,7 @@
 | المحرك | نت؟ | محتاج إيه؟ | ملحوظة |
 |---|---|---|---|
 | **whisper.cpp** | ❌ أوفلاين | `tools\whisper-cli.exe` + نموذج `models\ggml-*.bin` + ffmpeg | الأفضل للعربي غالبًا |
-| **Vosk** | ❌ أوفلاين | مجلد نموذج `models\vosk*` + `pip install vosk` + ffmpeg | خفيف وسريع، نموذج صغير ~٥٠MB |
+| **Vosk** | ❌ أوفلاين | مكتبة مضمّنة في النسخة المحمولة + نموذج عربي `Data\models\vosk*` (318MB، مرة واحدة) | مسودة سريعة أوفلاين |
 | **Gemini** | ✅ أونلاين | مفتاحك الخاص + ffmpeg | اختياري وواضح، بموافقتك بس |
 
 **الخصوصية بصراحة:**
@@ -87,8 +87,9 @@
   الصوت بيتحوّل ويتعالج على جهازك وبس.
 - وضع Gemini هو الاستثناء الوحيد: لو اخترته ووافقت، مقاطع الصوت
   بتتبعت لجوجل عشان تتكتب، وبمفتاحك إنت (مفيش مفتاح مضمّن في البرنامج).
-  المفتاح بيتحفظ محليًا عندك في `%APPDATA%\FrameStudio\config.json` —
-  ما تشاركش الملف ده مع حد.
+  المفتاح بيتحفظ محليًا عندك في `Data\config.json` مشفّرًا بـDPAPI
+  على ويندوز (مرتبط بحسابك على الجهاز ده) — ومع كده ما تشاركش
+  مجلد `Data` مع أي حد.
 - البرنامج ما فيهوش حسابات ولا تحليلات ولا تتبّع.
 
 ## أدوات اختيارية (مش لازم للتحرير)
@@ -105,8 +106,10 @@
   `ggml-*.bin` في `models\`: ‏tiny حوالي 75MB، وbase حوالي 140MB
   (أحسن للعربي)، وsmall حوالي 460MB (أدق وأبطأ على الأجهزة القديمة).
   على 2GB رام ابدأ بـ tiny أو base.
-- **Vosk**: مجلد نموذج عربي صغير في `models\` (حوالي 50MB) +
-  `pip install vosk` (في نسخة المصدر؛ نسخة الـexe ما فيهاش vosk جاهز).
+- **Vosk**: المكتبة مضمّنة في النسخة المحمولة (`App\tools\vosk`)؛
+  النموذج العربي المصري ar-mgb2 حجمه 318MB بيتنزّل مرة واحدة من
+  «اسمع واكتب» في `Data\models` أو يُستورد. من المصدر: `pip install
+  vosk` كمان شغال (البرنامج بيدوّر في حزمة pip).
 
 ## اختصارات لوحة المفاتيح
 
@@ -195,7 +198,9 @@ the Linux cross-assembly route is documented in
 `ffmpeg.exe`+`ffplay.exe` for preview/cuts/export (pick an older
 Win7-compatible build such as 4.4/5.1), `whisper-cli.exe` + a
 `ggml-*.bin` model (tiny ≈75MB, base ≈140MB, small ≈460MB), or a small
-Vosk model (≈50MB, source installs only). Editing works without any of
+Vosk Arabic model (318MB, downloaded once into Data/models; library
+bundled in the portable build, pip package also found from source).
+Editing works without any of
 them.
 
 **FAQ:** SmartScreen warns because the exe is unsigned — “More info →
