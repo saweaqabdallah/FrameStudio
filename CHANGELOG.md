@@ -1,0 +1,84 @@
+# Changelog / سجل التغييرات
+
+All notable changes to Frame Studio Native are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/);
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.2.0] — 2027-01-01 — Modern simple UI, drag & drop, tours
+
+### Added
+- **Drag & drop everywhere**: drop video(s), a subtitle file, both
+  together (auto-paired by filename, incl. `movie.ar.srt`), or a whole
+  folder anywhere on the window; Arabic drag-over hint, friendly
+  unsupported-file message, recent files, smart resume (video + cues +
+  playhead + selected cue).
+- **Faster opening**: async probe/thumbnail/waveform with progress (UI
+  never freezes), peaks/thumbnail cache, virtualized cue model
+  (5000 cues refresh+select ≈ 89ms in VM tests).
+- **Modern simple UI**: home empty state with dashed drop zone and one
+  huge «افتح فيديو», 3-step bar (١ افتح فيديو ← ٢ اسمع واكتب ←
+  ٣ صدّر), exactly one primary button following the step, «أدوات أكثر»
+  grouped menu, 48px cue rows (click = seek + inline edit, Enter
+  applies), offline badge, light + dark themes, font-size setting,
+  AR/EN toggle, keyboard shortcuts, portable settings, toasts,
+  verb-labelled confirms, zero emoji dependence (Win7/Tahoma-safe).
+- **Automated tours**: first-run Arabic guided tour (spotlight,
+  skippable, replay from Help «جولة تعريفية»), bundled tiny offline
+  sample project («جرّب بمثال»), and `tests/tour_automated.py`
+  driving the real app headless with screenshots in `docs/tour/`.
+- **Impress-me tools**: subtitle quality score /100 + «صلّح الكل»
+  fix-all (words never change, undoable), «جهّز للنشر» publish pack
+  (SRT + thumbnail + burned 480p when ffmpeg present), waveform
+  drag-select range → new cue, batch folder queue, About dialog,
+  scrubbed crash log + copy-report, lite-mode toggle.
+- **Open-source readiness**: GPL-3.0-or-later `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`, Arabic-first `README.md`, `CONTRIBUTING.md`,
+  `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue/PR templates
+  (Arabic+English), CI workflow (Python 3.8, Windows+Ubuntu),
+  tag-triggered release workflow, `docs/ARCHITECTURE.md`,
+  `docs/ROADMAP.md`, `RELEASE-CHECKLIST.md`.
+
+### Notes
+- Real Windows 7 / 2GB device test still pending; Wine/Linux results
+  are labelled as such. No API key embedded or logged.
+
+## [1.1.0] — Direct Win7 exe (cross-assembled)
+
+### Added
+- **Direct `.exe` for Windows 7 x64**, cross-assembled from Linux
+  (`exe-crossbuild/`): embeddable Python 3.8.10 + trimmed
+  PyQt5 5.15.9 / Qt 5.15.2 (QtCore/Gui/Widgets) + UCRT runtime +
+  a tiny native C launcher (subsystem 6.0). Unzip and double-click —
+  no install, no Python, no browser. ~55MB folder, ~24MB zipped.
+- Wine 9.0 smoke test passed (Arabic UI renders);
+  screenshot in `docs/exe-wine-screenshot.png`. Real-Win7
+  confirmation still pending.
+- `build-exe.bat` (PyInstaller on Windows) and a GitHub Actions
+  workflow (`.github/workflows/build-windows-exe.yml`) as alternate
+  exe routes — see [EXE-ROUTES.md](EXE-ROUTES.md).
+- App icon (`icons/FrameStudio.ico`).
+
+### Notes
+- No API key embedded; optional online Gemini uses only a key the
+  user enters. ffmpeg/whisper remain optional user-installed tools.
+
+## [1.0.0] — Frame Studio Native
+
+### Added
+- Native offline subtitle app (no browser anywhere): PyQt5 Arabic
+  RTL UI with a lightweight Tkinter fallback.
+- Simple 3-step flow: ١ افتح فيديو ← ٢ اسمع واكتب ← ٣ صدّر, advanced
+  tools tucked behind «أدوات أكثر», offline badge.
+- Subtitle editing for SRT/VTT/ASS/TXT: edit, add, delete, split,
+  merge, shift, find/replace, undo, project autosave.
+- Timeline + waveform, silence suggestions, 🎯 timing improvement
+  (timings only — text untouched).
+- I/O cuts, keep-selected, light 480p cut-video export, subtitle
+  burn-in, and cut-aware subtitle export (via optional ffmpeg).
+- 🎙️ اسمع واكتب auto-subtitles: offline whisper.cpp / Vosk when
+  installed, or clearly-labelled online Gemini with the user's own
+  key and consent.
+- Simple-UI spec and mockups (`UI-UX-SIMPLE.md`, `ui-mockups/`),
+  core unit tests (`tests/test_native.py`).
