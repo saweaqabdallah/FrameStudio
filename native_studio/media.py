@@ -4,12 +4,17 @@ import array, json, os, shutil, subprocess, sys, tempfile
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+_FIND_CACHE = {}
 def _find(name):
+    if name in _FIND_CACHE: return _FIND_CACHE[name]
+    found = None
     for cand in (os.path.join(APP_DIR, "tools", name + ".exe"),
                  os.path.join(APP_DIR, "tools", name),
                  os.path.join(APP_DIR, name + ".exe")):
-        if os.path.isfile(cand): return cand
-    return shutil.which(name)
+        if os.path.isfile(cand): found = cand; break
+    if not found: found = shutil.which(name)
+    _FIND_CACHE[name] = found
+    return found
 
 def ffmpeg(): return _find("ffmpeg")
 def ffprobe(): return _find("ffprobe")
@@ -22,17 +27,26 @@ def _run(cmd, timeout=120):
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, **kw)
 
 def probe_duration(path):
+    """Fast duration: one tiny ffprobe query (csv, no stream analysis).
+    Falls back to full format JSON, then ffmpeg banner. 0.0 if unknown."""
     fp = ffprobe()
     if fp:
-        try:
-            r = _run([fp, "-v", "quiet", "-print_format", "json", "-show_format", path], 30)
-            return float(json.loads(r.stdout.decode("utf-8", "replace"))["format"]["duration"])
-        except Exception:
-            pass
+        for cmd in ([fp, "-v", "quiet", "-probesize", "1M", "-analyzeduration", "0",
+                     "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                    [fp, "-v", "quiet", "-print_format", "json", "-show_format", path]):
+            try:
+                r = _run(cmd, 15)
+                out = r.stdout.decode("utf-8", "replace").strip()
+                if out.startswith("{"):
+                    return float(json.loads(out)["format"]["duration"])
+                if out:
+                    return float(out.splitlines()[0])
+            except Exception:
+                pass
     ff = ffmpeg()
     if ff:
         try:
-            r = _run([ff, "-i", path], 30)
+            r = _run([ff, "-i", path], 15)
             import re
             m = re.search(rb"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
             if m: return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
@@ -40,16 +54,28 @@ def probe_duration(path):
             pass
     return 0.0
 
-def extract_frame(video, at, width=480):
-    """Return PNG bytes of one frame, or None."""
+def extract_frame(video, at, width=480, fmt="jpg"):
+    """One frame as JPEG bytes (PNG if fmt="png"), or None.
+    Keyframe-only decode first (much faster on 1080p/4K: no B-frame chain),
+    accurate decode as fallback. Small width: preview never needs more."""
     ff = ffmpeg()
     if not ff: return None
-    try:
-        r = _run([ff, "-v", "error", "-ss", "%.3f" % at, "-i", video, "-frames:v", "1",
-                  "-vf", "scale=%d:-2" % width, "-f", "image2pipe", "-vcodec", "png", "-"], 60)
-        return r.stdout if r.returncode == 0 and r.stdout[:4] == b"\x89PNG" else None
-    except Exception:
-        return None
+    codec = "png" if fmt == "png" else "mjpeg"
+    magic = b"\x89PNG" if fmt == "png" else b"\xff\xd8"
+    for skip in (["-skip_frame", "nokey"], []):
+        cmd = [ff, "-v", "error"] + skip + ["-ss", "%.3f" % at, "-i", video,
+               "-an", "-sn", "-dn", "-frames:v", "1",
+               "-vf", "scale=%d:-2" % width, "-f", "image2pipe",
+               "-vcodec", codec]
+        if fmt != "png": cmd += ["-q:v", "6"]
+        cmd.append("-")
+        try:
+            r = _run(cmd, 30)
+            if r.returncode == 0 and r.stdout[:len(magic)] == magic:
+                return r.stdout
+        except Exception:
+            pass
+    return None
 
 def extract_pcm(video, rate=8000):
     """Mono 16-bit PCM samples for waveform/VAD, or None."""
@@ -63,6 +89,60 @@ def extract_pcm(video, rate=8000):
         return a
     except Exception:
         return None
+
+def extract_peaks(video, duration=0.0, buckets=900, rate=4000):
+    """Streaming waveform peaks: decode audio in chunks, keep only the
+    per-bucket max. RAM stays ~KB even for a 3-hour video (extract_pcm
+    held every sample + a stdout copy). Returns normalized peaks list."""
+    ff = ffmpeg()
+    if not ff: return []
+    kw = {}
+    if sys.platform.startswith("win"):
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.Popen([ff, "-v", "error", "-i", video, "-vn", "-ac", "1",
+                                 "-ar", str(rate), "-f", "s16le", "-"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+    except Exception:
+        return []
+    # bucket width in samples; unknown duration -> 1 bucket/second, downsample later
+    per = max(1, int(duration * rate / buckets)) if duration > 0 else rate
+    peaks, cur_max, cur_n, leftover = [], 0, 0, b""
+    try:
+        while True:
+            chunk = proc.stdout.read(65536)
+            if not chunk: break
+            data = leftover + chunk
+            if len(data) % 2: data, leftover = data[:-1], data[-1:]
+            else: leftover = b""
+            a = array.array("h"); a.frombytes(data)
+            if sys.byteorder == "big": a.byteswap()
+            i = 0
+            while i < len(a):
+                take = min(per - cur_n, len(a) - i)
+                seg = a[i:i + take]
+                m = max(max(seg), -min(seg)) if seg else 0
+                if m > cur_max: cur_max = m
+                cur_n += take; i += take
+                if cur_n >= per:
+                    peaks.append(cur_max / 32768.0); cur_max, cur_n = 0, 0
+        proc.wait(timeout=30)
+    except Exception:
+        try: proc.kill()
+        except Exception: pass
+        return []
+    if cur_n: peaks.append(cur_max / 32768.0)
+    if len(peaks) > buckets:  # duration was unknown/wrong: fold down
+        folded = []
+        step = len(peaks) / float(buckets)
+        for i in range(buckets):
+            folded.append(max(peaks[int(i * step):max(int((i + 1) * step), int(i * step) + 1)]))
+        peaks = folded
+    top = max(peaks) if peaks else 0.0
+    if 0.005 < top < 0.9:
+        gain = min(8.0, 0.9 / top)
+        peaks = [min(1.0, p * gain) for p in peaks]
+    return peaks
 
 def extract_wav16k(video, out_path, start=None, length=None):
     ff = ffmpeg()
