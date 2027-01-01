@@ -7,6 +7,18 @@ from . import core, media, portable
 
 APP_DIR = media.APP_DIR
 
+WHISPER_MODELS = [
+    {"name": "ggml-tiny-q5_1.bin", "size_mb": 31,
+     "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+     "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+     "label": "Whisper tiny (31 ميجا، أسرع)"},
+    {"name": "ggml-base-q5_1.bin", "size_mb": 57,
+     "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+     "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+     "label": "Whisper base (57 ميجا، أدق)"},
+]
+
+
 def find_whisper():
     for name in ("whisper-cli", "whisper", "main"):
         for cand in (os.path.join(APP_DIR, "tools", name + ".exe"),
@@ -229,6 +241,7 @@ def gemini_error_ar(code):
         "model": "نموذج Gemini مش متاح دلوقتي. جرّب تاني بعد شوية.",
         "network": "مفيش اتصال بجوجل. اتأكد من النت وجرّب تاني.",
         "vosk-model-missing": "نموذج Vosk العربي مش موجود. من «اسمع واكتب» دوس «نزّل نموذج Vosk» (318 ميجا مرة واحدة) أو استورده، أو جرّب Gemini.",
+        "whisper-not-installed": "نموذج Whisper مش موجود. من «اسمع واكتب» نزّل نموذج Whisper (31 أو 57 ميجا مرة واحدة) أو استورده، أو جرّب Gemini.",
         "vosk-lib-missing": "مكتبة Vosk مش موجودة في النسخة دي. جرّب Gemini أو Whisper.",
         "tls": "مشكلة شهادات اتصال على الجهاز. جرّب أوفلاين أو حدّث ويندوز.",
     }.get(code, "حصلت مشكلة في السماع (%s). جرّب تاني أو محرك تاني." % code)

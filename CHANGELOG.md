@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.6] — 2027-01-01 — Whisper offline (Round 4)
+
+### Added
+- Self-built whisper.cpp whisper-cli.exe (llvm-mingw, no AVX2,
+  SSE4.2, static, subsystem 6.0, UCRT forwarders bundled) in
+  App/tools. Models tiny-q5_1 (31MB) / base-q5_1 (57MB) download
+  or import into Data/models with SHA-256 pinned; never main zip.
+- B0 Wine test Egyptian fixture: both transcribe offline with
+  organized cues; slow on no-AVX2 shared CPU (7.5s audio ~55-70s
+  under Wine), draft Arabic quality. Gemini stays primary,
+  Whisper/Vosk offline fallbacks. faster-whisper rejected
+  (Python 3.8/Win7 unsuitable, heavy RAM).
+
 ## [1.3.5] — 2027-01-01 — Vosk offline (Round 3)
 
 ### Added

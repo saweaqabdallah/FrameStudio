@@ -1676,6 +1676,12 @@ class Main(QMainWindow):
         imp = QPushButton("استورد نموذج…")
         imp.clicked.connect(lambda: (dlg.accept(), self._import_model()))
         mrow.addWidget(dl); mrow.addWidget(imp); lay.addLayout(mrow)
+        wrow = QHBoxLayout()
+        for m in transcribe.WHISPER_MODELS:
+            wb = QPushButton("نزّل " + m["label"])
+            wb.clicked.connect(lambda _c=False, mm=m: (dlg.accept(), self._download_whisper_model(mm)))
+            wrow.addWidget(wb)
+        lay.addLayout(wrow)
         dlg.exec_()
     def _download_vosk_model(self):
         from . import vosk_engine
@@ -1706,6 +1712,32 @@ class Main(QMainWindow):
             else:
                 QMessageBox.warning(self, "Vosk", "التنزيل فشل (%s). تأكد من النت وجرّب تاني، أو استورد النموذج من ملف." % res[1])
         self.bg(work, done)
+    def _download_whisper_model(self, m):
+        if not self.confirm("تنزيل نموذج Whisper",
+              "هينزّل %s مرة واحدة في Data\\models وبعدها السماع أوفلاين بالكامل." % m["label"],
+              "نزّله"):
+            return
+        dest = os.path.join(portable.data_dir(), "models", m["name"])
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        self.say(" بينزّل نموذج Whisper…")
+        def work():
+            ok, msg = transcribe.download_model(m["url"], dest)
+            if ok:
+                import hashlib
+                h = hashlib.sha256()
+                with open(dest, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(chunk)
+                if h.hexdigest() != m["sha256"]:
+                    return False, "sha-mismatch"
+            return ok, msg
+        def done(res):
+            if res[0]:
+                self.say(" نموذج Whisper جاهز — السماع أوفلاين دلوقتي")
+                QMessageBox.information(self, "Whisper", "النموذج اتثبت. جرّب «أوفلاين whisper» دلوقتي.")
+            else:
+                QMessageBox.warning(self, "Whisper", "التنزيل فشل (%s). تأكد من النت وجرّب تاني." % res[1])
+        self.bg(work, done)
     def _import_model(self):
         path, _ = QFileDialog.getOpenFileName(self, "استورد نموذج (zip أو bin)",
                                               "", "نماذج (*.zip *.bin);;الكل (*)")
@@ -1735,7 +1767,7 @@ class Main(QMainWindow):
               transcribe.gemini_error_ar(msg) if msg in (
                   "no-key", "quota", "key-rejected", "parse_error",
                   "no-speech", "network", "tls", "model",
-                  "ffmpeg-needed", "ffmpeg-failed", "vosk-model-missing", "vosk-lib-missing")
+                  "ffmpeg-needed", "ffmpeg-failed", "vosk-model-missing", "vosk-lib-missing", "whisper-not-installed")
               else "ما قدرش يكتب ترجمة (%s). جرّب محرك تاني." % msg)
             self.say(" فشل السماع: " + msg); return
         preview = "\n".join("%s  %s" % (core.fmt_clock(c.start), c.text.replace("\n", " "))

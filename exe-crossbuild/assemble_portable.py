@@ -161,6 +161,10 @@ def main():
                 lambda p: p.startswith("vosk/") and p.endswith(".dll"),
                 rename=lambda p: os.path.basename(p))
     print("vosk dlls:", n)
+    # whisper.cpp self-built no-AVX2 SSE4.2, subsystem 6.0, UCRT fwd
+    shutil.copyfile(os.path.join(DL, "whisper-cli-win7-x64.exe"),
+                    os.path.join(tools, "whisper-cli.exe"))
+    print("whisper-cli bundled")
     with open(os.path.join(tools, "BUILD-INFO.txt"), "w") as f:
         f.write(
             "FFmpeg 9.1-essentials_build-www.gyan.dev (GPL v3, static)\n"
@@ -238,7 +242,7 @@ def main():
 
     # Deterministic zip, single top folder, ASCII paths
     zip_path = os.path.join(REPO, "..",
-                            "FrameStudio-v1.3.5-win7-x64-portable.zip")
+                            "FrameStudio-v1.3.6-win7-x64-portable.zip")
     entries = []
     for root, _dirs, files in os.walk(OUT_ROOT):
         for fn in files:
