@@ -25,3 +25,9 @@ We are a small volunteer project: no bug bounty, but we will credit reporters
   the user's own `tools/` folder, for actions the user started.
 - **Your files stay yours**: projects/subtitles are local files; nothing is
   uploaded by the app itself.
+
+## Network inventory (complete)
+Only these, all user-initiated: (1) Gemini transcription with the user's own
+key after explicit consent — audio chunks only; (2) optional ASR model
+download (size + SHA-256 shown first); (3) update check (version lookup only,
+no download/install without the user). No telemetry, no analytics, no accounts.

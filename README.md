@@ -43,7 +43,7 @@
 
 ### ١) نسخة الـexe الجاهزة (الأسهل، من غير تثبيت)
 
-1. نزّل `FrameStudioNative-exe-Win7-x64.zip` من صفحة الإصدارات (Releases)
+1. نزّل `FrameStudio-Setup-x64.exe` من صفحة الإصدارات (Releases) — أو `FrameStudio-Portable-x64.zip` من غير تثبيت
    لما تتاح، أو خده من اللي بناه لك.
 2. فك الضغط في أي مكان (سطح المكتب مثلًا).
 3. دوس مرتين على **`FrameStudioNative.exe`**.
