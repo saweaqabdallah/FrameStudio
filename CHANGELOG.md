@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] — 2027-01-01 — Fast video opening
+
+### Fixed
+- **Video opening is 3–9x faster** (see `docs/PERF.md`): probe and
+  thumbnail run in parallel (duration no longer waits for the frame),
+  keyframe-only JPEG thumbnail at 480px, duration cached on disk so
+  reopening is instant with no ffprobe process, waveform is lazy
+  (only when shown) and streamed in chunks instead of holding all PCM
+  in RAM, autosave debounced, folder scan bounded, Arabic progress
+  label + «وقّف» cancel. Tk fallback probe is background too.
+
 ## [1.2.0] — 2027-01-01 — Modern simple UI, drag & drop, tours
 
 ### Added
