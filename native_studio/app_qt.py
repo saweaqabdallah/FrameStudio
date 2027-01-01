@@ -145,7 +145,7 @@ class Main(QMainWindow):
         self.play_proc = None; self.play_started = 0.0; self.mark_in = None; self.mark_out = None
         self.bridge = Bridge(); self.bridge.done.connect(lambda fn: fn())
         self.settings = helpers.Settings(); self.cache = helpers.Cache(self.settings.dir)
-        self._workers = []; self._resume = {}
+        self._workers = []; self._resume = {}; self._open_gen = 0
         self.setAcceptDrops(True)
         self._build(); self._load_autosave(); self.refresh()
         self.timer = QTimer(self); self.timer.timeout.connect(self._tick); self.timer.start(200)
@@ -279,8 +279,14 @@ class Main(QMainWindow):
         self.start_edit.setVisible(False); self.end_edit.setVisible(False)
         self.keep_only = QCheckBox(root); self.keep_only.setVisible(False)
         self.cuts_lbl = QLabel(""); self.cuts_lbl.setVisible(False); lay.addWidget(self.cuts_lbl)
+        prog_row = QHBoxLayout()
+        self.progress_lbl = QLabel("بيفتح الفيديو…"); self.progress_lbl.setVisible(False)
+        prog_row.addWidget(self.progress_lbl)
         self.progress = QProgressBar(); self.progress.setRange(0, 0)
-        self.progress.setVisible(False); self.progress.setMaximumHeight(14); lay.addWidget(self.progress)
+        self.progress.setVisible(False); self.progress.setMaximumHeight(14); prog_row.addWidget(self.progress, 1)
+        self.cancel_btn = QPushButton("وقّف"); self.cancel_btn.setVisible(False)
+        self.cancel_btn.clicked.connect(self._cancel_open); prog_row.addWidget(self.cancel_btn)
+        lay.addLayout(prog_row)
         self.drop_hint = QLabel(); self.drop_hint.setAlignment(Qt.AlignCenter); self.drop_hint.setWordWrap(True)
         self.drop_hint.setVisible(False); lay.addWidget(self.drop_hint)
         self.toast_lbl = QLabel(""); self.toast_lbl.setAlignment(Qt.AlignCenter)
@@ -629,7 +635,7 @@ class Main(QMainWindow):
         def work():
             out = []
             if video and media.ffmpeg():
-                thumb = media.extract_frame(video, pos, 1280)
+                thumb = media.extract_frame(video, pos, 1280, fmt="png")
                 if thumb:
                     tp = os.path.join(base_dir, stem + "-thumbnail.png")
                     with open(tp, "wb") as f: f.write(thumb)
@@ -745,6 +751,13 @@ class Main(QMainWindow):
             self.table.setCurrentIndex(idx)
             self.table.selectionModel().select(idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
             self.table.scrollTo(idx); self.on_select()
+    def _autosave_soon(self):
+        # debounce: refresh() fires constantly; writing JSON each time
+        # stutters opening big cue files on old disks
+        if not hasattr(self, "_autosave_timer"):
+            self._autosave_timer = QTimer(self); self._autosave_timer.setSingleShot(True)
+            self._autosave_timer.timeout.connect(self.autosave)
+        self._autosave_timer.start(800)
     def autosave(self):
         try:
             import json as _json
@@ -789,7 +802,7 @@ class Main(QMainWindow):
         self.cuts_lbl.setText("القطوع: " + "، ".join(
           "%s–%s" % (core.fmt_clock(a), core.fmt_clock(b)) for a, b in self.cuts))
         self.cuts_lbl.setVisible(bool(self.cuts))
-        self._update_steps(); self.update_time(); self.autosave()
+        self._update_steps(); self.update_time(); self._autosave_soon()
     def update_time(self):
         self.time_lbl.setText("%s / %s" % (core.fmt_clock(self.position), core.fmt_clock(self.duration)))
         cur = next((i for i, c in enumerate(self.cues)
@@ -804,10 +817,14 @@ class Main(QMainWindow):
             strip.position = self.position; strip.update()
     def bg(self, work, done, busy=True):
         worker = Worker(work); self._workers.append(worker)
-        if busy: self.progress.setVisible(True)
+        if busy:
+            self.progress.setVisible(True); self.progress_lbl.setVisible(True)
+            self.cancel_btn.setVisible(True)
         def _done(result, w=worker):
             if w in self._workers: self._workers.remove(w)
-            if not self._workers: self.progress.setVisible(False)
+            if not self._workers:
+                self.progress.setVisible(False); self.progress_lbl.setVisible(False)
+                self.cancel_btn.setVisible(False)
             if isinstance(result, tuple) and result and result[0] == "__error__":
                 helpers.log_error(self.settings.dir, "worker: " + str(result[1]))
                 self.say("حصلت مشكلة صغيرة — ترجمتك زي ما هي. جرّب تاني.")
@@ -821,28 +838,38 @@ class Main(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "افتح فيديو", "",
                   "Video (*.mp4 *.mkv *.webm *.avi *.mov *.mp3 *.wav *.m4a);;All (*)")
         if path: self.open_video_path(path)
+    def _cancel_open(self):
+        # ignore in-flight probe/thumb/wave results; UI stays responsive
+        self._open_gen += 1
+        self.progress.setVisible(False); self.progress_lbl.setVisible(False)
+        self.cancel_btn.setVisible(False)
+        self.say("وقّفت الفتح — تقدر تفتح فيديو تاني")
     def open_video_path(self, path, sub_path=None):
-        """Fast open: UI updates instantly; probe/thumbnail/waveform async+cached."""
+        """Fast open: cached duration/thumb/peaks instantly; probe and
+        thumbnail in PARALLEL workers; waveform lazy (only when shown),
+        never blocking open. Cancel ignores stale results."""
+        self._open_gen += 1; gen = self._open_gen
         self.video = path; self.position = 0.0; self.peaks = []
+        self.duration = self.cache.get_duration(path) or 0.0
         self.settings.add_recent(path)
+        self.progress_lbl.setText("بيفتح %s …" % os.path.basename(path))
         self.say("بيفتح %s …" % os.path.basename(path))
         cached_thumb = self.cache.get_thumb(path)
         if cached_thumb: self._show_png(cached_thumb)
+        cached_peaks = self.cache.get_peaks(path)
+        if cached_peaks and cached_peaks[0]: self.peaks = cached_peaks[0]
         if sub_path: self.load_subs_path(sub_path)
-        self.refresh(); self._probe_async(path)
-    def _probe_async(self, path, resume=False):
-        def work():
-            dur = media.probe_duration(path)
-            thumb = self.cache.get_thumb(path) or media.extract_frame(path, min(1.0, dur / 2 or 1.0), 640)
-            if thumb: self.cache.put_thumb(path, thumb)
-            cached = self.cache.get_peaks(path)
-            peaks = cached[0] if cached else []
-            return (dur, thumb, peaks)
-        def done(res):
-            if self.video != path: return
-            self.duration, thumb, peaks = res
-            if peaks: self.peaks = peaks
-            if thumb and not resume: self._show_png(thumb)
+        self.refresh()
+        self._probe_async(path, gen=gen, need_thumb=not cached_thumb)
+    def _probe_async(self, path, resume=False, gen=None, need_thumb=True):
+        gen = self._open_gen if gen is None else gen
+        def probe_work():
+            dur = self.cache.get_duration(path) or media.probe_duration(path)
+            if dur: self.cache.put_duration(path, dur)
+            return dur
+        def probe_done(dur):
+            if gen != self._open_gen or self.video != path: return
+            self.duration = dur
             if resume:
                 self.position = min(self._resume.get("position", 0.0), self.duration or 1e9)
                 sel = self._resume.get("selected")
@@ -855,9 +882,20 @@ class Main(QMainWindow):
                   " — المدة " + core.fmt_clock(self.duration) if self.duration
                     else " — تحرير الترجمة شغال؛ المعاينة محتاجة ffmpeg في مجلد tools"))
             self.refresh()
-            if not self.peaks and media.ffmpeg() and not self.settings.get("lite"):
+            # waveform is LAZY: only compute if the strip is actually shown
+            if not self.peaks and self.wave.isVisible() and media.ffmpeg() \
+                    and not self.settings.get("lite"):
                 self.compute_wave(quiet=True)
-        self.bg(work, done)
+        self.bg(probe_work, probe_done)
+        if need_thumb:
+            def thumb_work():
+                thumb = media.extract_frame(path, 1.0, 480)
+                if thumb: self.cache.put_thumb(path, thumb)
+                return thumb
+            def thumb_done(thumb):
+                if gen != self._open_gen or self.video != path: return
+                if thumb and not resume: self._show_png(thumb)
+            self.bg(thumb_work, thumb_done, busy=False)
     def _show_png(self, png):
         pix = QPixmap(); pix.loadFromData(png)
         if not pix.isNull():
@@ -913,7 +951,7 @@ class Main(QMainWindow):
                 pix = QPixmap(); pix.loadFromData(png)
                 self.preview.setPixmap(pix.scaled(self.preview.size(), Qt.KeepAspectRatio,
                                                   Qt.SmoothTransformation))
-        self.bg(lambda: media.extract_frame(video, pos, 640), done, busy=False)
+        self.bg(lambda: media.extract_frame(video, pos, 480), done, busy=False)
     def play(self):
         if not self.video:
             QMessageBox.information(self, "Frame Studio", "افتح فيديو الأول"); return
@@ -1033,10 +1071,10 @@ class Main(QMainWindow):
             return
         if not quiet: self.say("بيحسب الموجة الصوتية…")
         video = self.video
+        duration = self.duration
         def work():
-            samples = media.extract_pcm(video, 8000)
-            peaks = core.peaks_from_pcm(samples, 900) if samples else []
-            if peaks: self.cache.put_peaks(video, peaks, self.duration)
+            peaks = media.extract_peaks(video, duration, 900)
+            if peaks: self.cache.put_peaks(video, peaks, duration)
             return peaks
         def done(peaks):
             if self.video != video: return
