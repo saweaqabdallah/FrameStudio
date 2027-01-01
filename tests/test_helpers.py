@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import os, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from native_studio import core, helpers
+from native_studio import core, helpers, media
 
 class TestDrop(unittest.TestCase):
     def setUp(self):
@@ -46,6 +46,11 @@ class TestSettingsCache(unittest.TestCase):
         with open(f, "wb") as fh: fh.write(b"y" * 200)
         self.assertIsNone(c.get_peaks(f))  # size changed -> new key
         c.put_thumb(f, b"\x89PNGdata"); self.assertEqual(c.get_thumb(f), b"\x89PNGdata")
+        c.put_thumb(f, b"\xff\xd8jpegdata"); self.assertEqual(c.get_thumb(f), b"\xff\xd8jpegdata")
+        self.assertIsNone(c.get_duration(f))
+        c.put_duration(f, 42.5); self.assertEqual(c.get_duration(f), 42.5)
+        with open(f, "wb") as fh: fh.write(b"z" * 300)
+        self.assertIsNone(c.get_duration(f))  # changed file -> cache miss
 
 class TestQuality(unittest.TestCase):
     def test_score_and_fix(self):
@@ -88,3 +93,18 @@ class TestBatch(unittest.TestCase):
         by = dict((os.path.basename(v), os.path.basename(s) if s else None) for v, s in plan)
         self.assertEqual(by["a.mp4"], "a.srt")
         self.assertEqual(by["c.mp4"], "c.ar.srt")
+
+
+class TestMediaFast(unittest.TestCase):
+    def test_streaming_peaks_and_frame_on_sample(self):
+        sample = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "sample", "sample.mp4")
+        if not media.ffmpeg() or not os.path.isfile(sample):
+            self.skipTest("ffmpeg/sample unavailable")
+        dur = media.probe_duration(sample)
+        self.assertGreater(dur, 0)
+        peaks = media.extract_peaks(sample, dur, 90)
+        self.assertTrue(0 < len(peaks) <= 90)
+        self.assertTrue(all(0.0 <= p <= 1.0 for p in peaks))
+        jpg = media.extract_frame(sample, 0.5, 480)
+        self.assertTrue(jpg and jpg[:2] == b"\xff\xd8")
