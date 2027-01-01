@@ -153,6 +153,14 @@ def main():
             rename=lambda p: "LICENSE-ffmpeg.txt" if p.endswith("LICENSE")
             else "README-ffmpeg.txt")
     print("ffmpeg tools:", n)
+    # Vosk lib (Apache-2.0) into tools/vosk: subsystem 5.2, msvcrt only
+    vosk_dir = os.path.join(tools, "vosk")
+    os.makedirs(vosk_dir)
+    n = extract(os.path.join(DL, "vosk-0.3.45-py3-none-win_amd64.whl"),
+                vosk_dir,
+                lambda p: p.startswith("vosk/") and p.endswith(".dll"),
+                rename=lambda p: os.path.basename(p))
+    print("vosk dlls:", n)
     with open(os.path.join(tools, "BUILD-INFO.txt"), "w") as f:
         f.write(
             "FFmpeg 9.1-essentials_build-www.gyan.dev (GPL v3, static)\n"
@@ -230,7 +238,7 @@ def main():
 
     # Deterministic zip, single top folder, ASCII paths
     zip_path = os.path.join(REPO, "..",
-                            "FrameStudio-v1.3.4-win7-x64-portable.zip")
+                            "FrameStudio-v1.3.5-win7-x64-portable.zip")
     entries = []
     for root, _dirs, files in os.walk(OUT_ROOT):
         for fn in files:

@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.5] — 2027-01-01 — Vosk offline (Round 3)
+
+### Added
+- Bundled libvosk.dll (Win7-clean subsystem 5.2, msvcrt) in
+  App/tools/vosk via ctypes wrapper, no cffi/requests deps.
+- Arabic Egyptian model ar-mgb2-0.4 (318MB zip, SHA-256 pinned)
+  downloads/imports into Data/models with consent + size shown;
+  never in main zip. Word timestamps -> organized cues,
+  preview replace/append/undo, Arabic errors.
+- B0 offline test: Egyptian TTS fixture transcribed offline,
+  WER ~60% (draft quality, honest), ~700MB RAM, realtime-ish.
+  Gemini remains primary; Vosk is offline fallback draft.
+
 ## [1.3.4] — 2027-01-01 — Gemini speech really works (Round 2)
 
 ### Fixed

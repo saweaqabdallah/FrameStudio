@@ -22,7 +22,7 @@ def find_whisper_model():
 
 def find_vosk_model():
     for d in sorted(glob.glob(os.path.join(portable.data_dir(), "models", "vosk*"))) + sorted(glob.glob(os.path.join(APP_DIR, "models", "vosk*"))):
-        if os.path.isdir(d): return d
+        if os.path.isdir(os.path.join(d, "am")): return d
     return None
 
 def offline_status():
@@ -51,35 +51,10 @@ def transcribe_whisper(video, language="auto"):
         return core.organize_cues(core.parse_srt(f.read())), "ok"
 
 def transcribe_vosk(video):
-    model_dir = find_vosk_model()
-    if not model_dir: return None, "vosk-not-installed"
-    try:
-        from vosk import Model, KaldiRecognizer
-    except Exception:
-        return None, "vosk-module-missing"
-    import wave
-    tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
-    wav = os.path.join(tmp, "audio.wav")
-    if not media.extract_wav16k(video, wav): return None, "ffmpeg-needed"
-    wf = wave.open(wav, "rb")
-    rec = KaldiRecognizer(Model(model_dir), wf.getframerate()); rec.SetWords(True)
-    cues = []
-    while True:
-        data = wf.readframes(4000)
-        if not data: break
-        if rec.AcceptWaveform(data):
-            cues += _vosk_cues(json.loads(rec.Result()))
-    cues += _vosk_cues(json.loads(rec.FinalResult()))
-    return core.organize_cues(cues), "ok"
+    """Offline Vosk via bundled libvosk + Data/models model. (cues, msg)"""
+    from . import vosk_engine
+    return vosk_engine.transcribe(video)
 
-def _vosk_cues(res):
-    words = res.get("result") or []
-    if not words:
-        t = (res.get("text") or "").strip()
-        return []
-    return [core.Cue(words[0]["start"], words[-1]["end"], res.get("text", ""))]
-
-# ---- optional ONLINE Gemini (clearly labelled; reuses web-app saved key) ----
 def saved_gemini_key():
     paths = [key_config_path()]
     appdata = os.environ.get("APPDATA")
@@ -253,6 +228,8 @@ def gemini_error_ar(code):
         "key-rejected": "المفتاح اترفض. اتأكد إنه صح ومنسوخ كامل.",
         "model": "نموذج Gemini مش متاح دلوقتي. جرّب تاني بعد شوية.",
         "network": "مفيش اتصال بجوجل. اتأكد من النت وجرّب تاني.",
+        "vosk-model-missing": "نموذج Vosk العربي مش موجود. من «اسمع واكتب» دوس «نزّل نموذج Vosk» (318 ميجا مرة واحدة) أو استورده، أو جرّب Gemini.",
+        "vosk-lib-missing": "مكتبة Vosk مش موجودة في النسخة دي. جرّب Gemini أو Whisper.",
         "tls": "مشكلة شهادات اتصال على الجهاز. جرّب أوفلاين أو حدّث ويندوز.",
     }.get(code, "حصلت مشكلة في السماع (%s). جرّب تاني أو محرك تاني." % code)
 
@@ -343,3 +320,40 @@ def transcribe_gemini(video, duration, language="auto", progress=None):
     cues = dedupe_cues(cues)
     if not cues: return None, "no-speech"
     return core.organize_cues(cues), "ok"
+
+
+def download_model(url, dest_zip, progress=None):
+    """Stream download with progress; returns (ok, msg)."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "FrameStudio"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(dest_zip, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                chunk = r.read(1 << 18)
+                if not chunk:
+                    break
+                f.write(chunk); done += len(chunk)
+                if progress and total:
+                    progress(done / float(total))
+        return True, "ok"
+    except Exception as e:
+        return False, "network: %s" % type(e).__name__
+
+
+def install_model_zip(zip_path):
+    """Extract a model zip into Data/models. Returns (ok, msg)."""
+    import zipfile
+    dest = os.path.join(portable.data_dir(), "models")
+    os.makedirs(dest, exist_ok=True)
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            for name in z.namelist():
+                target = os.path.normpath(os.path.join(dest, name))
+                if not target.startswith(os.path.normpath(dest)):
+                    return False, "bad-zip"
+            z.extractall(dest)
+        return True, "ok"
+    except Exception:
+        return False, "bad-zip"
