@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QFileDialog, QMessageBox, QCheckBox, QGroupBox, QSplitter, QInputDialog, QDialog,
     QRadioButton, QButtonGroup, QTableView, QMenu, QProgressBar, QStyledItemDelegate, QStyle, QShortcut,
     QFrame, QComboBox, QScrollArea, QGraphicsOpacityEffect)
-from . import core, media, transcribe, helpers, portable
+from . import core, media, transcribe, helpers, portable, errors
 
 APP_DIR = media.APP_DIR
 AUTOSAVE = os.path.join(APP_DIR, "autosave-project.json")
@@ -1885,11 +1885,7 @@ class Main(QMainWindow):
     def _transcribe_done(self, cues, msg):
         if not cues:
             QMessageBox.warning(self, "اسمع واكتب",
-              transcribe.gemini_error_ar(msg) if msg in (
-                  "no-key", "quota", "key-rejected", "parse_error",
-                  "no-speech", "network", "tls", "model",
-                  "ffmpeg-needed", "ffmpeg-failed", "duration-unknown", "vosk-model-missing", "vosk-lib-missing", "whisper-not-installed")
-              else "ما قدرش يكتب ترجمة (%s). جرّب محرك تاني." % msg)
+              errors.format_ar(errors.recognize(msg)))
             self.say(" فشل السماع: " + msg); return
         preview = "\n".join("%s  %s" % (core.fmt_clock(c.start), c.text.replace("\n", " "))
                             for c in cues[:12])

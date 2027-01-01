@@ -6,6 +6,31 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.7] — 2027-01-01 — ASR speed/protection/MKV tours
+### Added
+- Gemini hardening: retry/backoff+jitter, exact HTTP error-body
+  discrimination, proxy/timeout Arabic codes, atomic DPAPI key save,
+  consent copy + consent-per-project, model-pack SHA verification,
+  zip-bomb/slip guards, download resume, pack checker/uninstall.
+- Speed: parallel Gemini chunks (cap 3, ~3x on mock benchmark),
+  silence gate skips silent chunks, ASR result cache, whisper
+  threads/quant preference, quality labels أفضل/متوازن/مسودة سريعة,
+  engine order Gemini > Whisper > TinyASR (experiment, off) > Vosk.
+- Groq Whisper BYO-key adapter (separate DPAPI key, consent).
+- MKV workshop backend: probe tracks/chapters/attachments without
+  ffprobe, extract subtitle/audio/attachment, mux subtitles into
+  MKV (flags/language/chapters preserved), ASS style presets.
+- Protection: 44-code exact error recognizer (Arabic cause+fix),
+  scrubbed copy-report, atomic writes with backup rotation, safe
+  JSON recovery, disk/RAM checks, guarded subprocess, media magic
+  sniff, crash guard wired at startup.
+- Separate model packs: Whisper Tiny/Base + Vosk Arabic drop-in
+  zips for Data/models with Arabic README + SHA256SUMS.
+### Notes
+- TinyASR: researched (Apache-2.0, ar-EG, ~32MB) but not built/run
+  yet — Win7 build path + Egyptian accuracy unproven, engine off.
+- Real Win7 verification still pending (Grandpa's PC).
+
 ## [1.4.6] — 2027-01-01 — First-launch fix (Setup ready wait 90s)
 ### Fixed
 - Setup launch-after-install now waits up to 90s (was 30s) for the

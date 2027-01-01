@@ -1,7 +1,7 @@
 ; Frame Studio Native — Inno Setup 6 alternative installer (Win7 SP1+ x64, per-user)
 ; Build on Windows: iscc /DPayloadDir=<built app folder> installer\FrameStudio.iss
 #define MyAppName "Frame Studio Native"
-#define MyAppVersion "1.4.6"
+#define MyAppVersion "1.4.7"
 #define MyAppExeName "FrameStudio.exe"
 #ifndef PayloadDir
   #define PayloadDir "..\dist\FrameStudio"

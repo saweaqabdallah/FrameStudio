@@ -32,6 +32,13 @@ def _fail_dialog(log):
 
 if __name__ == "__main__":
     try:
+        from native_studio import protect as _protect
+        _protect.install_crash_guard(
+            _log_path(),
+            os.path.join(os.path.dirname(_log_path()), "recovery-note.json"))
+    except Exception:
+        pass
+    try:
         try:
             from native_studio.app_qt import main
         except ImportError:
