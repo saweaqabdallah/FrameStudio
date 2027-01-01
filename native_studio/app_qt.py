@@ -943,7 +943,17 @@ class Main(QMainWindow):
             ok = transcribe.save_gemini_key(key); field.clear()
             self.toast("اتحفظ المفتاح على جهازك" if ok else "ما قدرتش أحفظ المفتاح")
             dlg.accept()
-        save.clicked.connect(do_save); lay.addWidget(save); dlg.exec_()
+        save.clicked.connect(do_save); lay.addWidget(save)
+        test_btn = QPushButton("اختبار المفتاح"); lay.addWidget(test_btn)
+        def do_test():
+            test_btn.setEnabled(False); test_btn.setText("بيختبر…")
+            typed = field.text().strip()
+            def done(res):
+                ok, code = res
+                test_btn.setEnabled(True); test_btn.setText("اختبار المفتاح")
+                self.toast("المفتاح شغال" if ok else transcribe.gemini_error_ar(code))
+            self.bg(lambda: transcribe.test_gemini_key(typed or None), done, busy=False)
+        test_btn.clicked.connect(do_test); dlg.exec_()
     def export_sheet(self):
         if not self.cues:
             self.toast("مفيش ترجمة لسه — دوس «اسمع واكتب» الأول"); return
@@ -1673,8 +1683,12 @@ class Main(QMainWindow):
         self.bg(work, lambda res: self._transcribe_done(res[0], res[1]))
     def _transcribe_done(self, cues, msg):
         if not cues:
-            QMessageBox.warning(self, " اسمع واكتب",
-              "ما قدرش يكتب ترجمة (%s). شوف تعليمات المحركات في README." % msg)
+            QMessageBox.warning(self, "اسمع واكتب",
+              transcribe.gemini_error_ar(msg) if msg in (
+                  "no-key", "quota", "key-rejected", "parse_error",
+                  "no-speech", "network", "tls", "model",
+                  "ffmpeg-needed", "ffmpeg-failed")
+              else "ما قدرش يكتب ترجمة (%s). جرّب محرك تاني." % msg)
             self.say(" فشل السماع: " + msg); return
         preview = "\n".join("%s  %s" % (core.fmt_clock(c.start), c.text.replace("\n", " "))
                             for c in cues[:12])

@@ -2,7 +2,7 @@
 """Auto-subtitles: offline whisper.cpp / Vosk if user installed them;
 optional ONLINE Gemini using the key halwa saved in the web app config.
 Core app never needs any of this. Keys are never logged or echoed."""
-import base64, glob, json, os, subprocess, sys, tempfile, urllib.request, urllib.error
+import base64, glob, json, os, re, ssl, subprocess, sys, tempfile, urllib.request, urllib.error
 from . import core, media, portable
 
 APP_DIR = media.APP_DIR
@@ -120,43 +120,226 @@ def save_gemini_key(key):
     except Exception:
         return False
 
+
+# ---- Gemini: robust parse (ported from web ai_service), never silent ----
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+_LANG_PROMPT = {
+    "ar": "The speech is Arabic, likely Egyptian dialect (ar-EG). "
+          "Transcribe verbatim in the dialect as spoken; keep English "
+          "words in English. Do not translate to Fusha.",
+    "en": "The speech is English. Transcribe verbatim.",
+    "auto": "Detect the spoken language (often Egyptian Arabic). "
+            "Transcribe verbatim in that language/dialect; keep "
+            "code-switched English words in English.",
+}
+
+def _ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+def parse_seconds(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, dict):
+        for f in ("seconds", "second", "value"):
+            if f in value:
+                return parse_seconds(value[f])
+        return None
+    if isinstance(value, str):
+        text = value.strip().replace(",", ".")
+        try:
+            return float(text)
+        except ValueError:
+            pass
+        try:
+            nums = [float(x) for x in text.split(":")]
+        except ValueError:
+            return None
+        if len(nums) == 2:
+            return nums[0] * 60 + nums[1]
+        if len(nums) == 3:
+            return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return None
+
+def parse_gemini_text(raw, offset=0.0, chunk_dur=None):
+    """(cues, error_code). Repairs fences/wrappers/alt keys/MM:SS times.
+    Empty cue list with error None = model heard no speech (valid).
+    Unparseable reply returns error 'parse_error', never silent drop."""
+    if raw is None:
+        return None, "parse_error"
+    text = str(raw).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[A-Za-z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text).strip()
+    data = None
+    for candidate in (text,):
+        try:
+            data = json.loads(candidate); break
+        except ValueError:
+            pass
+    if data is None:
+        for opener, closer in (("{", "}"), ("[", "]")):
+            a, b = text.find(opener), text.rfind(closer)
+            if a != -1 and b > a:
+                frag = re.sub(r",\s*([}\]])", r"\1", text[a:b + 1])
+                try:
+                    data = json.loads(frag); break
+                except ValueError:
+                    data = None
+    if data is None:
+        return None, "parse_error"
+    items = None
+    if isinstance(data, dict):
+        for f in ("cues", "segments", "subtitles", "lines", "result"):
+            if isinstance(data.get(f), list):
+                items = data[f]; break
+        if items is None and ("text" in data or "start" in data):
+            items = [data]
+    elif isinstance(data, list):
+        items = data
+    if items is None:
+        return None, "parse_error"
+    cues = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        cue_text = item.get("text") or item.get("transcript") or item.get("content") or ""
+        cue_text = " ".join(str(cue_text).split()).strip()
+        if not cue_text or cue_text.startswith("["):
+            continue
+        start = parse_seconds(item.get("start", item.get(
+            "startTime", item.get("begin", item.get("from")))))
+        end = parse_seconds(item.get("end", item.get(
+            "endTime", item.get("finish", item.get("to")))))
+        if start is None:
+            continue
+        start = max(0.0, start)
+        if end is None or end <= start:
+            end = start + 1.0
+        if chunk_dur:
+            start = min(start, float(chunk_dur)); end = min(end, float(chunk_dur))
+        if end <= start:
+            continue
+        cues.append(core.Cue(offset + start, offset + end, cue_text))
+    cues.sort(key=lambda c: (c.start, c.end))
+    return cues, None
+
+def dedupe_cues(cues):
+    """Drop boundary duplicates from overlapping chunks: same normalized
+    text starting within 2.5s of a kept cue."""
+    def norm(t):
+        return re.sub(r"[^\w\u0600-\u06FF ]", "", t.lower()).strip()
+    out = []
+    for c in sorted(cues, key=lambda c: c.start):
+        if any(norm(c.text) == norm(k.text) and abs(c.start - k.start) < 2.5
+               for k in out[-4:]):
+            continue
+        out.append(c)
+    return out
+
+def gemini_error_ar(code):
+    return {
+        "no-key": "مفيش مفتاح Gemini محفوظ. الصقه في إعدادات المفتاح الأول.",
+        "ffmpeg-needed": "أدوات الفيديو ناقصة من النسخة دي. نزّل النسخة من جديد.",
+        "ffmpeg-failed": "ما قدرتش أطلع الصوت من الفيديو ده.",
+        "parse_error": "Gemini رد بس الرد ما اتقراش. جرّب تاني أو جرّب محرك أوفلاين.",
+        "no-speech": "ما سمعتش كلام واضح في الفيديو. لو فيه كلام فعلًا، جرّب محرك تاني.",
+        "quota": "حصة Gemini المجانية خلصت دلوقتي. استنى شوية أو جرّب أوفلاين.",
+        "key-rejected": "المفتاح اترفض. اتأكد إنه صح ومنسوخ كامل.",
+        "model": "نموذج Gemini مش متاح دلوقتي. جرّب تاني بعد شوية.",
+        "network": "مفيش اتصال بجوجل. اتأكد من النت وجرّب تاني.",
+        "tls": "مشكلة شهادات اتصال على الجهاز. جرّب أوفلاين أو حدّث ويندوز.",
+    }.get(code, "حصلت مشكلة في السماع (%s). جرّب تاني أو محرك تاني." % code)
+
+def _gemini_call(model, prompt, key, audio_b64=None):
+    parts = [{"text": prompt}]
+    if audio_b64:
+        parts.append({"inline_data": {"mime_type": "audio/wav", "data": audio_b64}})
+    body = json.dumps({"contents": [{"parts": parts}],
+                       "generationConfig": {"responseMimeType": "application/json"}}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model,
+        data=body, headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    with urllib.request.urlopen(req, timeout=180, context=_ssl_context()) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+
+def test_gemini_key(key=None):
+    """(ok, error_code). Tiny call, no audio, key never logged."""
+    key = key or saved_gemini_key()
+    if not key:
+        return False, "no-key"
+    try:
+        _gemini_call(GEMINI_MODELS[0], 'Reply with JSON {"ok": true}', key)
+        return True, None
+    except urllib.error.HTTPError as e:
+        return False, {400: "key-rejected", 401: "key-rejected",
+                       403: "key-rejected", 429: "quota",
+                       404: "model"}.get(e.code, "network")
+    except ssl.SSLError:
+        return False, "tls"
+    except Exception:
+        return False, "network"
+
 def transcribe_gemini(video, duration, language="auto", progress=None):
     key = saved_gemini_key()
     if not key: return None, "no-key"
     if not media.ffmpeg(): return None, "ffmpeg-needed"
-    chunk = 120.0
+    chunk, overlap = 120.0, 2.0
+    step = chunk - overlap
     cues = []; tmp = tempfile.mkdtemp(prefix="fsn-", dir=os.path.join(portable.data_dir(), "tmp"))
-    starts = [i * chunk for i in range(int(duration // chunk) + 1)] if duration else [0.0]
+    starts = []
+    t = 0.0
+    while not duration or t < duration:
+        starts.append(t)
+        if not duration: break
+        t += step
     for si, start in enumerate(starts):
-        if duration and start >= duration: break
         wav = os.path.join(tmp, "c%d.wav" % si)
         if not media.extract_wav16k(video, wav, start, chunk):
             return None, "ffmpeg-failed"
         with open(wav, "rb") as f: audio = base64.b64encode(f.read()).decode("ascii")
-        lang = {"ar": "Arabic (Egyptian dialect if spoken)", "en": "English"}.get(language, "the spoken language")
-        prompt = ("Transcribe the speech in this audio in %s. Return ONLY a JSON array of "
-                  "{\"start\":seconds,\"end\":seconds,\"text\":\"...\"} with times relative to this clip. "
-                  "Short subtitle lines, no commentary." % lang)
-        body = json.dumps({"contents": [{"parts": [{"text": prompt},
-                            {"inline_data": {"mime_type": "audio/wav", "data": audio}}]}],
-                           "generationConfig": {"responseMimeType": "application/json"}}).encode("utf-8")
-        req = urllib.request.Request(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-            data=body, headers={"Content-Type": "application/json", "x-goog-api-key": key})
-        try:
-            with urllib.request.urlopen(req, timeout=180) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            return None, "gemini-http-%d" % e.code
-        except Exception as e:
-            return None, "network: %s" % type(e).__name__
-        try:
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            for item in json.loads(text):
-                cues.append(core.Cue(start + float(item["start"]), start + float(item["end"]),
-                                     str(item["text"])))
-        except Exception:
-            continue
+        lang = _LANG_PROMPT.get(language, _LANG_PROMPT["auto"])
+        got, last_err = None, None
+        for model in GEMINI_MODELS:
+            for strict in (False, True):
+                prompt = (
+                    "You are a professional subtitle transcriber. Listen to the "
+                    "attached audio and transcribe ONLY the spoken words. " + lang +
+                    "\nReturn ONLY one JSON object, no markdown: "
+                    '{"language": "ar-EG", "cues": [{"start": 0.0, "end": 2.5, "text": "..."}]}'
+                    "\nstart/end are seconds from the START of this clip. One cue per "
+                    "natural phrase, 1-6 seconds, in order, no overlaps. Speech only: "
+                    "no music notes, no speaker labels, no translation. "
+                    "If no clear speech return {\"language\": \"\", \"cues\": []}."
+                    + ("\nIMPORTANT: previous reply was not valid JSON; reply JSON only."
+                       if strict else ""))
+                try:
+                    raw = _gemini_call(model, prompt, key, audio)
+                except urllib.error.HTTPError as e:
+                    last_err = {400: "key-rejected", 401: "key-rejected",
+                                403: "key-rejected", 429: "quota",
+                                404: "model"}.get(e.code, "network")
+                    break  # next model / give up with named error
+                except ssl.SSLError:
+                    return None, "tls"
+                except Exception:
+                    return None, "network"
+                got, err = parse_gemini_text(raw, start, chunk)
+                if err is None:
+                    break
+                last_err = err
+            if got is not None:
+                break
+        if got is None:
+            return None, last_err or "parse_error"
+        cues.extend(got)
         if progress: progress(si + 1, len(starts))
+    cues = dedupe_cues(cues)
     if not cues: return None, "no-speech"
     return core.organize_cues(cues), "ok"

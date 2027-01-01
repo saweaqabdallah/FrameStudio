@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.4] — 2027-01-01 — Gemini speech really works (Round 2)
+
+### Fixed
+- Gemini replies are parsed/repaired (fences, wrappers, alt keys,
+  MM:SS times, trailing commas) and never silently dropped: an
+  unparseable reply retries strict, then names the error in Arabic.
+- 2-minute chunks overlap 2s with boundary dedupe; Egyptian verbatim
+  prompt; model fallback flash-lite -> flash; key test button;
+  Arabic errors for key/quota/network/TLS/model/no-speech.
+- Verified real audio via secure connector: Egyptian fixture
+  transcribed near-truth; no-speech sample returns valid empty.
+  B0 human-truth fixtures in docs/ASR-FIXTURES.md.
+
 ## [1.3.3] — 2027-01-01 — Full modern web design in the standalone exe
 
 ### Added
