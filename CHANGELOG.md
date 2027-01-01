@@ -6,6 +6,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.7] — 2027-01-01 — Extraction slimming A1 (Round 5)
+
+### Changed
+- Dropped ffprobe.exe (106MB unpacked): duration now via ffmpeg
+  banner (ffprobe still used if user drops one in tools/).
+- Trimmed unused Qt Svg/ANGLE DLLs (Network kept: single-instance),
+  trimmed python38.zip stdlib (test/idle/tkinter/...), zip
+  compression level 9. No UPX. Models stay out of main zip.
+- Shared-ffmpeg modern build checked: Gyan full-shared URL 404,
+  BtbN master imports Win8/10 functions (rejected earlier), so
+  static essentials ffmpeg+ffplay remain the Win7-safe choice.
+
 ## [1.3.6] — 2027-01-01 — Whisper offline (Round 4)
 
 ### Added

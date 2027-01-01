@@ -29,15 +29,30 @@ RC = "/usr/lib/llvm-23/bin/llvm-rc"
 ZIP_DATE = (2027, 1, 1, 0, 0, 0)
 
 QT_DLLS = ["Qt5Core.dll", "Qt5Gui.dll", "Qt5Widgets.dll", "Qt5Network.dll",
-           "Qt5Svg.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
-           "vcruntime140.dll", "vcruntime140_1.dll",
-           "libEGL.dll", "libGLESv2.dll", "d3dcompiler_47.dll"]
+           "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+           "vcruntime140.dll", "vcruntime140_1.dll"]  # no Svg/ANGLE; Network=single-instance
 QT_PLUGINS = ["platforms/qwindows.dll", "styles/qwindowsvistastyle.dll",
               "imageformats/qjpeg.dll", "imageformats/qpng.dll",
               "imageformats/qico.dll", "imageformats/qgif.dll",
               "imageformats/qsvg.dll", "iconengines/qsvgicon.dll"]
 PYQT_PYD = ["QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtNetwork.pyd",
             "Qt.pyd", "sip.pyd"]
+
+
+def _trim_stdlib(zpath):
+    """Drop stdlib parts the app never imports (test/idle/tk/...)."""
+    drop = ("test/", "idlelib/", "tkinter/", "turtle.py", "turtledemo/",
+            "ensurepip/", "lib2to3/", "pydoc_data/", "distutils/",
+            "unittest/", "doctest.py", "pdb.py", "profile.py", "cProfile.py")
+    tmp = zpath + ".tmp"
+    with zipfile.ZipFile(zpath) as zin, zipfile.ZipFile(
+            tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
+        for item in zin.infolist():
+            if item.filename.startswith(drop):
+                continue
+            zout.writestr(item, zin.read(item.filename))
+    os.replace(tmp, zpath)
+    print("stdlib trimmed:", os.path.getsize(zpath))
 
 
 def extract(zpath, dest, want, rename=None):
@@ -106,6 +121,7 @@ def main():
                 lambda p: p not in ("python.exe", "pythonw.exe",
                                     "python38._pth"))
     print("python embed files:", n)
+    _trim_stdlib(os.path.join(RUNTIME, "python38.zip"))
     with open(os.path.join(RUNTIME, "python38._pth"), "w") as f:
         f.write("python38.zip\n.\n..\nLib\\site-packages\n")
 
@@ -146,7 +162,8 @@ def main():
     # FFmpeg 9.1 essentials static (Gyan): ffmpeg/ffplay/ffprobe + license
     ffzip = os.path.join(DL, "ffexp", "gyan-essentials.zip")
     n = extract(ffzip, tools,
-                lambda p: "/bin/" in p and p.endswith(".exe"),
+                lambda p: "/bin/" in p and p.endswith(".exe")
+                and "ffprobe" not in p,  # duration via ffmpeg banner
                 rename=lambda p: os.path.basename(p))
     extract(ffzip, tools,
             lambda p: p.endswith("/LICENSE") or p.endswith("/README.txt"),
@@ -242,14 +259,14 @@ def main():
 
     # Deterministic zip, single top folder, ASCII paths
     zip_path = os.path.join(REPO, "..",
-                            "FrameStudio-v1.3.6-win7-x64-portable.zip")
+                            "FrameStudio-v1.3.7-win7-x64-portable.zip")
     entries = []
     for root, _dirs, files in os.walk(OUT_ROOT):
         for fn in files:
             p = os.path.join(root, fn)
             entries.append((os.path.relpath(p, OUT_ROOT).replace(os.sep, "/"), p))
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED,
-                         compresslevel=6) as z:
+                         compresslevel=9) as z:
         for arc, p in sorted(entries):
             info = zipfile.ZipInfo(arc, ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED

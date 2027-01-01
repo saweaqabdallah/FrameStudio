@@ -9,7 +9,7 @@ Python 3.8+, zero dependencies. No telemetry, no registry, no downloads.
 """
 import hashlib, json, os, shutil, subprocess, sys, time
 
-VERSION = "1.3.6"
+VERSION = "1.3.7"
 SCHEMA_VERSION = 2
 _CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
