@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<title>Frame Studio — Simple UI mockups</title>
+<style>
+:root{--bg:#F7F3EC;--surface:#fff;--ink:#1F2430;--muted:#5A6272;--primary:#0E7C66;--pd:#0A5F4E;
+--amber:#E8A33D;--video:#14161F;--hl:#FFF3D6;--border:#D8D2C4;--success:#1B7A43;--danger:#B3261E;--chip:#E6F4EF;--dim:#E9E4D8}
+*{box-sizing:border-box;font-family:Tahoma,"Segoe UI",Arial,sans-serif}
+body{background:#ddd6c8;margin:0;padding:24px;color:var(--ink)}
+.screen{background:var(--bg);width:1024px;height:600px;margin:0 auto 32px;border-radius:12px;overflow:hidden;position:relative;box-shadow:0 4px 24px rgba(0,0,0,.18)}
+.cap{width:1024px;margin:0 auto 8px;font-weight:bold}
+.top{height:54px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 18px}
+.top b{font-size:20px}.top .en{color:var(--muted);font-size:13px}
+.sp{flex:1}.badge{background:var(--chip);border:1px solid var(--primary);color:var(--pd);border-radius:16px;padding:6px 16px;font-weight:bold;font-size:14px}
+.ghost{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 18px;font-size:15px;cursor:pointer}
+.steps{display:flex;gap:12px;padding:12px 18px}
+.step{flex:1;height:52px;border-radius:12px;background:var(--dim);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:bold}
+.step.on{background:var(--primary);color:#fff}.step.done{background:var(--chip);color:var(--pd)}
+.drop{margin:18px 90px;height:280px;background:var(--surface);border:3px dashed var(--amber);border-radius:20px;text-align:center;padding-top:34px}
+.play{width:68px;height:68px;border-radius:50%;background:var(--amber);color:#fff;font-size:30px;line-height:68px;margin:0 auto}
+.big{background:var(--primary);color:#fff;border:0;border-radius:16px;font-size:23px;font-weight:bold;padding:16px 64px;cursor:pointer;min-height:64px}
+.big2{background:var(--surface);color:var(--pd);border:2px solid var(--primary);border-radius:12px;font-size:18px;font-weight:bold;padding:13px 48px;cursor:pointer;min-height:52px}
+.muted{color:var(--muted)}.foot{position:absolute;bottom:12px;inset-inline-start:18px;color:var(--muted);font-size:14px}
+.main{display:flex;gap:16px;padding:4px 18px}
+.vcol{flex:1.25}.ccol{flex:1}
+.video{background:var(--video);border-radius:14px;height:258px;position:relative;color:#fff}
+.video .name{position:absolute;top:10px;inset-inline-start:14px;color:#C8CDDC;font-size:14px}
+.video .cue{position:absolute;bottom:12px;left:40px;right:40px;background:#000;border-radius:8px;text-align:center;font-size:20px;font-weight:bold;padding:8px}
+.transport{display:flex;align-items:center;gap:14px;margin:12px 0 4px}
+.pbtn{background:var(--primary);color:#fff;border:0;border-radius:14px;width:76px;height:56px;font-size:24px;cursor:pointer}
+.time{font-weight:bold;font-size:16px;direction:ltr}
+.seek{height:12px;background:var(--dim);border-radius:6px;direction:ltr;margin:10px 0 16px}
+.seek i{display:block;height:12px;width:19%;background:var(--primary);border-radius:6px;position:relative}
+.seek i:after{content:"";position:absolute;right:-11px;top:-5px;width:22px;height:22px;border-radius:50%;background:var(--amber);border:2px solid #fff}
+.listen{width:100%}
+.row{background:var(--surface);border:1px solid var(--border);border-radius:10px;height:48px;display:flex;align-items:center;gap:14px;padding:0 14px;margin-bottom:8px;font-size:17px;cursor:pointer}
+.row .t{color:var(--pd);font-weight:bold;font-size:14px;direction:ltr}
+.row.cur{background:var(--hl);border:2px solid var(--amber);font-weight:bold}
+.edit{background:var(--surface);border:2px solid var(--primary);border-radius:10px;height:56px;display:flex;align-items:center;padding:0 14px;font-size:17px;margin:4px 0 10px}
+.minis{display:flex;gap:8px}.minis button{flex:1;min-height:48px}
+.sheet{position:absolute;inset:0;background:rgba(30,30,36,.55);display:flex;align-items:center;justify-content:center}
+.card{background:var(--surface);border-radius:20px;width:600px;padding:30px 40px;text-align:center}
+.card h2{font-size:25px;margin:0 0 10px}
+.bar{height:26px;background:var(--dim);border-radius:13px;direction:ltr;margin:22px 0 14px}
+.bar i{display:block;height:26px;width:45%;background:var(--primary);border-radius:13px}
+.stop{background:var(--surface);border:2px solid var(--danger);color:var(--danger);border-radius:14px;font-size:20px;font-weight:bold;padding:14px 56px;cursor:pointer;min-height:60px;margin-top:18px}
+.two{display:flex;gap:16px;margin-top:16px}.two button{flex:1}
+.done{text-align:center;padding-top:34px}
+.ok{width:104px;height:104px;border-radius:50%;background:var(--success);color:#fff;font-size:54px;line-height:104px;margin:0 auto}
+.file{background:var(--surface);border:1px solid var(--border);border-radius:12px;width:520px;margin:18px auto;padding:16px;font-size:19px;font-weight:bold;direction:ltr}
+</style></head><body>
+
+<div class="cap">أ — الشاشة الأولى (فاضية) · A home / empty</div>
+<div class="screen">
+ <div class="top"><b>استوديو الترجمة</b><span class="en">Frame Studio</span><span class="sp"></span>
+ <button class="ghost">أدوات أكثر ▾</button><button class="ghost">تراجع</button><span class="badge">يشتغل من غير نت</span></div>
+ <div class="steps"><div class="step on">١ افتح فيديو</div><div class="step">٢ اسمع واكتب</div><div class="step">٣ صدّر</div></div>
+ <div class="drop"><div class="play">▶</div><h2 style="font-size:26px;margin:16px 0 6px">اسحب الفيديو وحطّه هنا</h2>
+ <p class="muted" style="font-size:17px">أو دوس الزرار الكبير ده</p><button class="big">افتح فيديو</button></div>
+ <p class="muted" style="text-align:center;font-size:16px">عندك ترجمة جاهزة؟</p>
+ <p style="text-align:center"><button class="big2">افتح ترجمة جاهزة</button></p>
+ <div class="foot">الفيديو مش بيترفع لأي مكان - كل الشغل على جهازك</div>
+</div>
+
+<div class="cap">ب — فيديو مفتوح والترجمة · B video + subtitles</div>
+<div class="screen">
+ <div class="top"><b>استوديو الترجمة</b><span class="en">Frame Studio</span><span class="sp"></span>
+ <button class="ghost">أدوات أكثر ▾</button><button class="ghost">تراجع</button><span class="badge">يشتغل من غير نت</span></div>
+ <div class="steps"><div class="step done">افتح فيديو</div><div class="step on">٢ اسمع واكتب</div><div class="step">٣ صدّر</div></div>
+ <div class="main">
+  <div class="vcol">
+   <div class="video"><span class="name">درس الجغرافيا</span><div class="cue">ركّزوا معايا في المثال ده</div></div>
+   <div class="transport"><button class="pbtn">▶</button><b style="font-size:17px">شغّل</b><span class="sp"></span><span class="time">00:08 / 00:42</span></div>
+   <div class="seek"><i></i></div>
+   <button class="big listen">اسمع واكتب الترجمة</button>
+  </div>
+  <div class="ccol">
+   <b style="font-size:17px">الترجمة: ٤٨ سطر</b><div style="height:10px"></div>
+   <div class="row"><span class="t">00:01</span>أهلاً بيكم في درس النهارده</div>
+   <div class="row"><span class="t">00:04</span>هنشرح الفكرة ببساطة خالص</div>
+   <div class="row cur"><span class="t">00:08</span>ركّزوا معايا في المثال ده</div>
+   <div class="row"><span class="t">00:12</span>دي أهم نقطة في الدرس كله</div>
+   <div class="row"><span class="t">00:16</span>لو فهمتها، الباقي سهل</div>
+   <div class="edit">ركّزوا معايا في المثال ده</div>
+   <div class="minis"><button class="ghost">سطر جديد</button><button class="ghost">احذف السطر</button><button class="ghost">تراجع</button></div>
+  </div>
+ </div>
+ <div class="foot">دوس على أي سطر عشان الفيديو يروح له وتعدّله</div>
+</div>
+
+<div class="cap">ج١ — بيسمع وبيكتب · C1 listening progress</div>
+<div class="screen">
+ <div class="steps" style="padding-top:66px"><div class="step done">افتح فيديو</div><div class="step on">٢ اسمع واكتب</div><div class="step">٣ صدّر</div></div>
+ <div class="sheet"><div class="card">
+  <h2>بيسمع الفيديو وبيكتب</h2>
+  <p style="color:var(--pd);font-size:16px">من غير نت - الصوت مش بيطلع من جهازك</p>
+  <div class="bar"><i></i></div>
+  <p style="font-size:18px;font-weight:bold">خلّص ٤٥ من ١٠٠ - فاضل حوالي دقيقة</p>
+  <p class="muted" style="font-size:16px">كتب لحد دلوقتي ٢٣ سطر</p>
+  <button class="stop">وقّف</button>
+ </div></div>
+</div>
+
+<div class="cap">ج٢ — معاينة قبل التطبيق · C2 preview before apply</div>
+<div class="screen">
+ <div class="steps" style="padding-top:66px"><div class="step done">افتح فيديو</div><div class="step on">٢ اسمع واكتب</div><div class="step">٣ صدّر</div></div>
+ <div class="sheet"><div class="card" style="width:700px">
+  <h2 style="color:var(--success)">كتب ٤٨ سطر ترجمة</h2>
+  <p class="muted" style="font-size:16px">بص عليهم الأول، وبعدين اختار</p>
+  <div class="row"><span class="t">00:01</span>أهلاً بيكم في درس النهارده</div>
+  <div class="row"><span class="t">00:04</span>هنشرح الفكرة ببساطة خالص</div>
+  <div class="row"><span class="t">00:08</span>ركّزوا معايا في المثال ده</div>
+  <p class="muted">و٤٤ سطر كمان</p>
+  <div class="two"><button class="big" style="font-size:19px">استبدل الترجمة الحالية</button>
+  <button class="big2">ضيفها عليها</button></div>
+  <p class="muted" style="font-size:14px">أو دوس برّه عشان تلغي - مش هيتغير حاجة</p>
+ </div></div>
+</div>
+
+<div class="cap">د — التصدير خلص · D export done</div>
+<div class="screen">
+ <div class="top"><b>استوديو الترجمة</b><span class="en">Frame Studio</span><span class="sp"></span>
+ <button class="ghost">أدوات أكثر ▾</button><button class="ghost">تراجع</button><span class="badge">يشتغل من غير نت</span></div>
+ <div class="steps"><div class="step done">افتح فيديو</div><div class="step done">اسمع واكتب</div><div class="step done">صدّر</div></div>
+ <div class="done"><div class="ok">✓</div>
+ <h2 style="font-size:29px">خلص! الترجمة جاهزة</h2>
+ <div class="file">geography-lesson.srt</div>
+ <p class="muted" style="font-size:16px">اتحفظت جنب الفيديو على طول</p>
+ <div class="two" style="width:580px;margin:20px auto">
+ <button class="big" style="font-size:20px">ارجع للتحرير</button>
+ <button class="big2" style="font-size:20px">افتح مكان الملف</button></div></div>
+ <div class="foot">تقدر تصدّر تاني بصيغة تانية من «أدوات أكثر»</div>
+</div>
+
+</body></html>
