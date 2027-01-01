@@ -29,7 +29,7 @@ def scan_folder(folder, limit=200):
     first, then one level deep). Returns (video_or_None, sub_or_None)."""
     videos, subs = [], []
     try:
-        names = sorted(os.listdir(folder))
+        names = sorted(os.listdir(folder)[:4000])
     except OSError:
         return None, None
     for name in names[:limit * 4]:
@@ -39,8 +39,8 @@ def scan_folder(folder, limit=200):
             videos.append(p)
         elif k == "sub":
             subs.append(p)
-    if not videos:  # one level deep
-        for name in names:
+    if not videos:  # one level deep, bounded: first 40 subfolders only
+        for name in names[:40]:
             sub_dir = os.path.join(folder, name)
             if os.path.isdir(sub_dir):
                 v, s = scan_folder_shallow(sub_dir)
@@ -52,7 +52,7 @@ def scan_folder(folder, limit=200):
 def scan_folder_shallow(folder):
     videos, subs = [], []
     try:
-        for name in sorted(os.listdir(folder)):
+        for name in sorted(os.listdir(folder)[:1000]):
             p = os.path.join(folder, name)
             if not os.path.isfile(p):
                 continue
@@ -221,20 +221,43 @@ class Cache(object):
         except Exception:
             return False
     def get_thumb(self, path):
+        for kind, magic in (("thumb.jpg", b"\xff\xd8"), ("thumb.png", b"\x89PNG")):
+            try:
+                with open(self._path(path, kind), "rb") as f:
+                    data = f.read()
+                if data[:len(magic)] == magic:
+                    return data
+            except Exception:
+                pass
+        return None
+    def put_thumb(self, path, img):
+        if not img:
+            return False
+        kind = "thumb.png" if img[:4] == b"\x89PNG" else "thumb.jpg"
         try:
-            with open(self._path(path, "thumb.png"), "rb") as f:
-                data = f.read()
-            return data if data[:4] == b"\x89PNG" else None
+            if not os.path.isdir(self.dir):
+                os.makedirs(self.dir)
+            with open(self._path(path, kind), "wb") as f:
+                f.write(img)
+            return True
+        except Exception:
+            return False
+    def get_duration(self, path):
+        """Cached duration (path+size+mtime key): reopening is instant,
+        no ffprobe process at all."""
+        try:
+            with open(self._path(path, "meta.json"), "r", encoding="utf-8") as f:
+                return float(json.load(f).get("duration", 0.0)) or None
         except Exception:
             return None
-    def put_thumb(self, path, png):
-        if not png:
+    def put_duration(self, path, duration):
+        if not duration:
             return False
         try:
             if not os.path.isdir(self.dir):
                 os.makedirs(self.dir)
-            with open(self._path(path, "thumb.png"), "wb") as f:
-                f.write(png)
+            with open(self._path(path, "meta.json"), "w", encoding="utf-8") as f:
+                json.dump({"duration": float(duration)}, f)
             return True
         except Exception:
             return False
