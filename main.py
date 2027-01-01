@@ -1,0 +1,11 @@
+# -*- coding: utf-8 -*-
+"""Frame Studio Native launcher: PyQt5 UI if available, else Tkinter UI.
+Both are native offline windows - no browser anywhere. Run: python main.py [video]"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if __name__ == "__main__":
+    try:
+        from native_studio.app_qt import main
+    except ImportError:
+        from native_studio.app import main
+    sys.exit(main())
