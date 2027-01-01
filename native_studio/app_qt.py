@@ -1903,6 +1903,17 @@ class Main(QMainWindow):
         self.cues = cues if box.clickedButton() is rep else core.sort_cues(self.cues + cues)
         self.refresh(); self.say(" اتكتبت %d سطر (تراجع متاح)" % len(cues))
 
+def _ready():
+    # Signal the native launcher / Setup that the window is really up.
+    p = os.environ.get("FRAME_STUDIO_READY_FILE")
+    if p:
+        try:
+            with open(p, "w") as f:
+                f.write("ready")
+        except Exception:
+            pass
+
+
 def main(argv=None):
     portable.apply_env()
     app = QApplication(sys.argv)
@@ -1918,11 +1929,13 @@ def main(argv=None):
     if sock.waitForConnected(300):
         sock.write(("\n".join(files_arg)).encode("utf-8")); sock.flush()
         sock.waitForBytesWritten(500); sock.disconnectFromServer()
+        _ready()
         return 0
     server = QLocalServer()
     QLocalServer.removeServer(key)
     server.listen(key)
-    win = Main(); win.show()
+    win = Main(); win.show(); win.raise_(); win.activateWindow()
+    _ready()
     def _forward():
         conn = server.nextPendingConnection()
         if conn and conn.waitForReadyRead(500):

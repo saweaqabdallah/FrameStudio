@@ -1,4 +1,4 @@
-# Frame Studio 1.4.5 — release notes (DRAFT, publish only with halwa approval)
+# Frame Studio 1.4.6 — release notes (DRAFT, publish only with halwa approval)
 
 ## عربي
 استوديو ترجمة وقص فيديو عربي، أوفلاين، خفيف على الأجهزة القديمة.

@@ -9,7 +9,7 @@ Python 3.8+, zero dependencies. No telemetry, no registry, no downloads.
 """
 import hashlib, json, os, shutil, subprocess, sys, time
 
-VERSION = "1.4.3"
+VERSION = "1.4.6"
 SCHEMA_VERSION = 2
 _CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -263,7 +263,7 @@ def self_check(tools):
     problems, versions = [], {}
     if data_fallback_used():
         problems.append("data-fallback")
-    for name in ("ffmpeg", "ffprobe", "ffplay"):
+    for name in ("ffmpeg", "ffplay"):  # ffprobe optional since 1.3.7
         p = tools.get(name)
         if not p or not os.path.isfile(p):
             problems.append("missing-" + name)

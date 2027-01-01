@@ -6,6 +6,28 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.6] — 2027-01-01 — First-launch fix (Setup ready wait 90s)
+### Fixed
+- Setup launch-after-install now waits up to 90s (was 30s) for the
+  app ready-file: on halwa's Win10 first launch the program opened
+  but Setup had already shown an error dialog. Slow first starts
+  (old disks, antivirus scan) no longer look like failures.
+- App signals readiness explicitly (FRAME_STUDIO_READY_FILE) once
+  the window is up (Qt and Tk fallback); any startup failure is
+  logged to Data/logs/launch-error.log and shown in an Arabic
+  dialog instead of failing silently.
+- Portable rebuilt from current code (1.4.5 portable was the 1.4.4
+  standalone payload); version strings aligned at 1.4.6 everywhere
+  (app, Setup, installer config, portable).
+
+## [1.4.5] — 2027-01-01 — Professional distribution
+### Added
+- Custom Arabic RTL Setup (per-user, no admin, ~64MB solid-Zstd
+  payload): shortcuts, launch-after-install, clean uninstall that
+  preserves Data/. Portable + Source zips + SHA256SUMS trio.
+- Distribution docs/audit, Inno Setup alternative config, release
+  workflow draft. Real Win7 verification still pending.
+
 ## [1.4.3] — 2027-01-01 — Tester fixes tour 3 (key/Tk/Vosk docs)
 ### Fixed
 - Gemini key on Windows now DPAPI-encrypted (crypt32, Win7-safe,
