@@ -22,7 +22,7 @@ def main():
     from native_studio.app_qt import Main
     from native_studio import core, helpers
     app = QApplication([])
-    win = Main(); win.resize(1024, 600); win.show(); app.processEvents()
+    win = Main(); win.resize(1280, 800); win.show(); app.processEvents()
     if not os.path.isdir(SHOTS):
         os.makedirs(SHOTS)
     def shot(name):
@@ -32,7 +32,10 @@ def main():
         return path
     # 1 home
     win.video = ""; win.cues = []; win.refresh(); app.processEvents()
-    check(win.current_step() == 1 and win.home.isVisible(), "home empty state, step 1")
+    check(win.current_step() == 1 and win.home_zone.isVisible() and win.stage.isVisible(),
+          "web empty state: big stage placeholder")
+    check(win.home_open.isVisible() and win.export_btn.isVisible() and win.ai_btn.isVisible(),
+          "web topbar actions visible")
     shot("01-home.png")
     # 2 guided tour overlay (home steps)
     win.start_tour(); app.processEvents()
@@ -50,7 +53,9 @@ def main():
             break
     check(bool(win.video) and os.path.isfile(win.video), "sample video opened")
     check(len(win.cues) == 4, "sample cues loaded (4)")
-    check(win.current_step() == 3, "primary follows step -> export")
+    check(win.current_step() == 3 and win.export_btn.isVisible(), "export ready in topbar")
+    check(win.stage.height() >= 250, "big keyframe preview stage (%dpx)" % win.stage.height())
+    check(win.table.verticalHeader().defaultSectionSize() >= 90, "rich cue cards")
     for _ in range(200):  # filmstrip background extraction
         app.processEvents(); time.sleep(0.05)
         if len(win.film.frames) >= 4:
@@ -60,6 +65,16 @@ def main():
     win.on_seek(500); app.processEvents()
     check(not win.preview.pixmap().isNull(), "scrub shows nearest keyframe instantly")
     shot("03-sample-cues.png")
+    win.resize(1024, 600); app.processEvents(); shot("03b-sample-1024.png")
+    win.resize(1280, 800); app.processEvents()
+    for tab in ("tools", "stats", "style", "qa"):
+        win._show_tab(tab); app.processEvents()
+        check(win.tab_panels[tab].isVisible(), "tab panel " + tab)
+    shot("03c-tabs-qa.png")
+    win.film.scroll(0, 0); app.processEvents()
+    win.search_box.setText(win.cues[0].text[:4]); app.processEvents()
+    check(not win.table.isRowHidden(0), "cue search keeps match")
+    win.search_box.setText(""); app.processEvents()
     # 4 click cue = seek + inline edit, then edit text
     win.select_row(1); app.processEvents()
     check(win.selected() == 1 and win.text_edit.toPlainText() == win.cues[1].text,

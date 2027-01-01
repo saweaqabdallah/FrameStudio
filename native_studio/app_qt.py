@@ -8,7 +8,8 @@ from PyQt5.QtGui import QPixmap, QPainter, QColor, QFont, QPen, QKeySequence
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QTextEdit, QLineEdit, QSlider,
     QFileDialog, QMessageBox, QCheckBox, QGroupBox, QSplitter, QInputDialog, QDialog,
-    QRadioButton, QButtonGroup, QTableView, QMenu, QProgressBar, QStyledItemDelegate, QStyle, QShortcut)
+    QRadioButton, QButtonGroup, QTableView, QMenu, QProgressBar, QStyledItemDelegate, QStyle, QShortcut,
+    QFrame, QComboBox, QScrollArea)
 from . import core, media, transcribe, helpers, portable
 
 APP_DIR = media.APP_DIR
@@ -43,9 +44,9 @@ class CueModel(QAbstractTableModel):
         old, self.current = self.current, row
         for r in (old, row):
             if 0 <= r < len(self.cues):
-                self.dataChanged.emit(self.index(r, 0), self.index(r, 1))
+                self.dataChanged.emit(self.index(r, 0), self.index(r, 0))
     def rowCount(self, parent=QModelIndex()): return len(self.cues)
-    def columnCount(self, parent=QModelIndex()): return 2
+    def columnCount(self, parent=QModelIndex()): return 1
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
             return None
@@ -61,32 +62,63 @@ class CueModel(QAbstractTableModel):
         return None
 
 class CueDelegate(QStyledItemDelegate):
-    """48px cue rows, time small/green, text big; no per-row widgets."""
+    """Web cue card: index chip, start->end times, duration, CPS chip,
+    two-line text. Painted, no per-row widgets (5000 cues stay fast)."""
     def __init__(self, get_theme, get_scale):
         super(CueDelegate, self).__init__(); self.get_theme = get_theme; self.get_scale = get_scale
+        self.lang = "ar"
     def sizeHint(self, option, index):
-        return QSize(option.rect.width(), int(48 * self.get_scale()))
+        return QSize(option.rect.width(), int(96 * self.get_scale()))
     def paint(self, painter, option, index):
         t = self.get_theme(); scale = self.get_scale()
+        model = index.model(); cue = model.cues[index.row()]
         painter.save(); painter.setRenderHint(QPainter.Antialiasing)
         selected = bool(option.state & QStyle.State_Selected)
-        card = option.rect.adjusted(4, 3, -4, -3)
-        painter.setBrush(QColor(t["cue_hi"] if selected else t["surface"]))
-        painter.setPen(QPen(QColor(t["primary"] if selected else t["border"]),
-                            2 if selected else 1))
-        painter.drawRoundedRect(card, 9, 9)
-        text = index.data(Qt.DisplayRole) or ""
-        if index.column() == 0:
-            painter.setPen(QColor(t["primary_ink"]))
-            painter.setFont(QFont("Tahoma", int(11 * scale), QFont.Bold))
-            painter.drawText(card, Qt.AlignCenter, text)
-        else:
-            painter.setPen(QColor(t["ink"]))
-            painter.setFont(QFont("Tahoma", int(13 * scale),
-                                  QFont.Bold if selected else QFont.Normal))
-            rect = card.adjusted(10, 2, -10, -2)
-            align = Qt.AlignRight | Qt.AlignVCenter if self.parent_lang() == "ar" else Qt.AlignLeft | Qt.AlignVCenter
-            painter.drawText(rect, align | Qt.TextWordWrap, text)
+        active = index.row() == getattr(model, "current", -1)
+        card = option.rect.adjusted(5, 4, -5, -4)
+        painter.setBrush(QColor(t["cue_hi"] if active else t["surface"]))
+        painter.setPen(QPen(QColor(t["accent2"] if selected else
+                                   t["primary"] if active else t["border"]),
+                            2 if (selected or active) else 1))
+        painter.drawRoundedRect(card, 10, 10)
+        ar = self.lang == "ar"
+        # header row: index chip (start side), times, duration, CPS chip
+        chip_w = int(34 * scale)
+        chip = card.adjusted(0, 0, 0, 0)
+        if ar: chip.setLeft(card.right() - chip_w - 8); chip.setRight(card.right() - 8)
+        else: chip.setLeft(card.left() + 8); chip.setRight(card.left() + 8 + chip_w)
+        chip.setTop(card.top() + 7); chip.setBottom(card.top() + int(30 * scale))
+        painter.setBrush(QColor(t["primary"] if active else t["panel2"]))
+        painter.setPen(QPen(QColor(t["border"]), 1))
+        painter.drawRoundedRect(chip, 7, 7)
+        painter.setPen(QColor("#FFFFFF" if active else t["muted"]))
+        painter.setFont(QFont("Tahoma", int(11 * scale), QFont.Bold))
+        painter.drawText(chip, Qt.AlignCenter, str(index.row() + 1))
+        dur = max(0.001, cue.end - cue.start)
+        cps = len(cue.text.replace("\n", " ")) / dur
+        cps_col = t["good"] if cps <= 17 else t["amber"] if cps <= 21 else t["danger"]
+        head = card.adjusted(10, 6, -10, 0); head.setHeight(int(26 * scale))
+        if ar: head.setRight(chip.left() - 8)
+        else: head.setLeft(chip.right() + 8)
+        painter.setPen(QColor(t["ink"]))
+        painter.setFont(QFont("Tahoma", int(11 * scale), QFont.Bold))
+        times = "%s  \u2190  %s   \u00b7   %.2fs" % (
+            core.fmt_clock(cue.end), core.fmt_clock(cue.start), dur) if ar else \
+            "%s  \u2192  %s   \u00b7   %.2fs" % (
+            core.fmt_clock(cue.start), core.fmt_clock(cue.end), dur)
+        painter.drawText(head, (Qt.AlignRight if ar else Qt.AlignLeft) | Qt.AlignVCenter, times)
+        painter.setPen(QColor(cps_col))
+        painter.setFont(QFont("Tahoma", int(10 * scale), QFont.Bold))
+        painter.drawText(head, (Qt.AlignLeft if ar else Qt.AlignRight) | Qt.AlignVCenter,
+                         "CPS %.1f" % cps)
+        # text, two lines
+        painter.setPen(QColor(t["ink"]))
+        painter.setFont(QFont("Tahoma", int(13 * scale),
+                              QFont.Bold if selected else QFont.Normal))
+        rect = card.adjusted(12, int(36 * scale), -12, -6)
+        align = Qt.AlignRight if ar else Qt.AlignLeft
+        painter.drawText(rect, align | Qt.AlignTop | Qt.TextWordWrap,
+                         cue.text.replace("\n", " / "))
         painter.restore()
     def parent_lang(self):
         return getattr(self, "lang", "ar")
@@ -193,7 +225,7 @@ class Main(QMainWindow):
         self.resize(1180, 740)
         self.setLayoutDirection(Qt.RightToLeft)
         self.video = ""; self.duration = 0.0; self.position = 0.0
-        self.cues = []; self.cuts = []; self.undo_stack = []; self.peaks = []
+        self.cues = []; self.cuts = []; self.undo_stack = []; self.redo_stack = []; self.peaks = []
         self.play_proc = None; self.play_started = 0.0; self.mark_in = None; self.mark_out = None
         self.bridge = Bridge(); self.bridge.done.connect(lambda fn: fn())
         self.settings = helpers.Settings(); self.cache = helpers.Cache(self.settings.dir)
@@ -216,115 +248,291 @@ class Main(QMainWindow):
     def tr(self, key):
         return helpers.tr(self._lang(), key)
     def _stylesheet(self):
+        # Full modern web design (frame-studio/webui/style.css tokens):
+        # topbar, cards radius 14, pill tabs, gradient primary/accent/ai.
         t, s = self._t(), self._scale()
         return (
           "QWidget{background:%(bg)s; color:%(ink)s; font-family:Tahoma,'Segoe UI',Arial; font-size:%(body)dpx;}"
+          "QFrame#topbar{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;}"
+          "QFrame#card{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;}"
+          "QFrame#cuecol{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;}"
+          "QFrame#stage{background:%(video)s; border:1px solid %(border)s; border-radius:14px;}"
           "QPushButton{background:%(panel2)s; color:%(ink)s; border:1px solid %(border)s;"
-          " border-radius:9px; padding:8px 14px; min-height:32px; font-weight:bold;}"
-          "QPushButton:hover{border-color:%(primary)s;}"
+          " border-radius:9px; padding:7px 13px; min-height:30px; font-weight:bold;}"
+          "QPushButton:hover{background:%(chip)s; border-color:%(primary)s;}"
           "QPushButton:focus{border:2px solid %(accent2)s;}"
+          "QPushButton:disabled{color:%(faint)s;}"
           "QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
           " stop:0 %(primary)s, stop:1 %(primary_dark)s); color:white; border:none;"
-          " font-size:%(big)dpx; font-weight:bold; min-height:52px; border-radius:12px;}"
+          " font-weight:bold; border-radius:9px;}"
           "QPushButton#accent{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
           " stop:0 %(accent2)s, stop:1 %(accent2_dark)s); color:#06222A; border:none;"
-          " font-size:%(big)dpx; font-weight:bold; min-height:52px; border-radius:12px;}"
-          "QPushButton#playbtn{background:%(primary)s; color:white; border:none;"
-          " border-radius:24px; font-size:%(body)dpx; font-weight:bold;}"
+          " font-weight:bold; border-radius:9px;}"
+          "QPushButton#ai{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+          " stop:0 %(chip)s, stop:1 %(panel2)s); color:%(ink)s;"
+          " border:1px solid %(primary)s; font-weight:bold; border-radius:9px;}"
+          "QPushButton#playbtn{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+          " stop:0 %(primary)s, stop:1 %(primary_dark)s); color:white; border:none;"
+          " border-radius:24px; font-size:17px; font-weight:bold;}"
+          "QPushButton#tab{background:%(surface)s; color:%(muted)s;"
+          " border:1px solid %(border)s; border-radius:17px; padding:7px 16px;}"
+          "QPushButton#tabon{background:%(primary)s; color:white; border:none;"
+          " border-radius:17px; padding:7px 16px; font-weight:bold;}"
           "QPushButton#danger{color:%(danger)s; border:1px solid %(danger)s; background:%(surface)s;}"
-          "QTableView{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;"
+          "QPushButton#toggleon{background:%(primary)s; color:white; border:none;}"
+          "QTableView{background:transparent; border:none;"
           " gridline-color:transparent; selection-background-color:transparent;"
           " selection-color:%(ink)s; outline:none;}"
-          "QTextEdit,QLineEdit{background:%(surface)s; color:%(ink)s; border:1px solid %(border)s;"
-          " border-radius:9px; padding:8px; font-size:%(body)dpx;}"
-          "QTextEdit:focus,QLineEdit:focus{border:2px solid %(accent2)s;}"
+          "QTextEdit,QLineEdit,QComboBox{background:%(surface)s; color:%(ink)s;"
+          " border:1px solid %(border)s; border-radius:8px; padding:7px 9px;}"
+          "QTextEdit:focus,QLineEdit:focus,QComboBox:focus{border:2px solid %(accent2)s;}"
+          "QComboBox::drop-down{border:none; width:22px;}"
+          "QCheckBox{spacing:7px;} QCheckBox::indicator{width:19px; height:19px;"
+          " border:1px solid %(border)s; border-radius:5px; background:%(surface)s;}"
+          "QCheckBox::indicator:checked{background:%(primary)s;}"
           "QMenu{background:%(panel2)s; color:%(ink)s; border:1px solid %(border)s; border-radius:9px;}"
           "QMenu::item{padding:10px 22px; border-radius:7px;} QMenu::item:selected{background:%(chip)s;}"
-          "QDialog{background:%(bg)s; color:%(ink)s;}"
+          "QDialog{background:%(dim)s; color:%(ink)s;}"
+          "QMessageBox{background:%(dim)s;}"
           "QSlider::groove:horizontal{height:8px; background:%(panel2)s; border-radius:4px;}"
           "QSlider::sub-page:horizontal{background:%(primary)s; border-radius:4px;}"
           "QSlider::handle:horizontal{background:%(primary)s; width:20px; height:20px;"
           " margin:-7px 0; border-radius:10px; border:2px solid %(ink)s;}"
-          "QProgressBar{background:%(dim)s; border:none; border-radius:6px;}"
-          "QProgressBar::chunk{background:%(primary)s; border-radius:6px;}"
+          "QProgressBar{background:%(surface)s; border:none; border-radius:6px;}"
+          "QProgressBar::chunk{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+          " stop:0 %(primary)s, stop:1 %(accent2)s); border-radius:6px;}"
           "QStatusBar{background:%(bg)s; color:%(muted)s;}"
-          "QScrollBar:vertical{background:%(dim)s; width:12px; border-radius:6px;}"
-          "QScrollBar::handle:vertical{background:%(border)s; border-radius:6px; min-height:30px;}"
+          "QScrollArea{border:none; background:transparent;}"
+          "QScrollBar:vertical{background:transparent; width:11px; border-radius:5px;}"
+          "QScrollBar::handle:vertical{background:%(border)s; border-radius:5px; min-height:30px;}"
+          "QScrollBar:horizontal{background:transparent; height:11px; border-radius:5px;}"
+          "QScrollBar::handle:horizontal{background:%(border)s; border-radius:5px; min-width:30px;}"
         ) % dict(t, body=int(15 * s), big=int(19 * s))
+    def _card(self, name="card"):
+        f = QFrame(); f.setObjectName(name); return f
+    def _btn2(self, text, fn, name=None, tip=None):
+        b = QPushButton(text)
+        if name: b.setObjectName(name)
+        if tip: b.setToolTip(tip)
+        b.clicked.connect(fn); return b
     def _build(self):
+        # Full modern web layout: topbar / stage+transport+cutbar+
+        # timeline+tabs (scrolls like the web page) | cue column card.
         self.setMinimumSize(1024, 600)
+        self.resize(1280, 800)
         root = QWidget(); self.setCentralWidget(root); self.root = root
-        lay = QVBoxLayout(root); lay.setContentsMargins(14, 10, 14, 8); lay.setSpacing(8)
-        # title bar: title + offline badge | undo + more + help
-        top = QHBoxLayout()
-        self.title_lbl = QLabel(); self.title_lbl.setStyleSheet("font-size:20px; font-weight:bold;")
+        lay = QVBoxLayout(root); lay.setContentsMargins(14, 10, 14, 8); lay.setSpacing(10)
+        # ---- topbar (web .topbar) ----
+        topbar = self._card("topbar"); lay.addWidget(topbar)
+        top_v = QVBoxLayout(topbar); top_v.setContentsMargins(14, 8, 14, 8); top_v.setSpacing(7)
+        top = QHBoxLayout(); top.setSpacing(7); top_v.addLayout(top)
+        top2 = QHBoxLayout(); top2.setSpacing(7); top_v.addLayout(top2)
+        self.title_lbl = QLabel(); self.title_lbl.setStyleSheet("font-size:20px; font-weight:bold; background:transparent;")
         top.addWidget(self.title_lbl)
+        self.project_name = QLineEdit("مشروعي الأول"); self.project_name.setMaximumWidth(190)
+        self.project_name.setToolTip("اسم المشروع"); top.addWidget(self.project_name)
         self.badge = QLabel(); top.addWidget(self.badge)
         top.addStretch(1)
-        self.undo_btn = QPushButton(); self.undo_btn.clicked.connect(self.undo); top.addWidget(self.undo_btn)
-        self.more_btn = QPushButton(); self.more_btn.setMinimumHeight(44)
-        self.more_btn.clicked.connect(self.show_more_menu); top.addWidget(self.more_btn)
-        self.help_btn = QPushButton(); self.help_btn.clicked.connect(self.show_help_menu); top.addWidget(self.help_btn)
-        lay.addLayout(top)
-        # step bar
-        steps = QHBoxLayout(); steps.setSpacing(8); self.step_lbls = []
-        for i in range(3):
-            lab = QLabel(); lab.setAlignment(Qt.AlignCenter); lab.setMinimumHeight(44)
-            self.step_lbls.append(lab); steps.addWidget(lab, 1)
-        lay.addLayout(steps)
-        # ---- home (empty) panel ----
-        self.home = QWidget(); hl = QVBoxLayout(self.home); hl.setSpacing(12)
-        self.home_zone = QLabel(); self.home_zone.setAlignment(Qt.AlignCenter); self.home_zone.setWordWrap(True)
-        self.home_zone.setMinimumHeight(170); hl.addWidget(self.home_zone, 1)
-        self.home_open = QPushButton(); self.home_open.setObjectName("primary")
-        self.home_open.clicked.connect(self.open_video); hl.addWidget(self.home_open)
-        home_row = QHBoxLayout()
-        self.home_subs = QPushButton("افتح ترجمة جاهزة"); self.home_subs.clicked.connect(self.open_subs)
-        self.home_sample = QPushButton(); self.home_sample.clicked.connect(self.open_sample)
-        self.home_recent = QPushButton(); self.home_recent.clicked.connect(
-            lambda: self.show_menu(self.recent_menu(), self.home_recent))
-        for b in (self.home_subs, self.home_sample, self.home_recent):
-            b.setMinimumHeight(48); home_row.addWidget(b)
-        hl.addLayout(home_row); lay.addWidget(self.home, 1)
-        # ---- main split: video (RTL start = right) + cues ----
-        self.split = QSplitter(Qt.Horizontal); lay.addWidget(self.split, 1)
-        left = QWidget(); ll = QVBoxLayout(left); ll.setContentsMargins(0, 0, 0, 0); ll.setSpacing(8)
-        self.preview = QLabel(); self.preview.setAlignment(Qt.AlignCenter); self.preview.setWordWrap(True)
-        self.preview.setMinimumHeight(140); ll.addWidget(self.preview, 1)
-        self.cue_now = QLabel(""); self.cue_now.setAlignment(Qt.AlignCenter); self.cue_now.setWordWrap(True)
-        self.cue_now.setMinimumHeight(40); ll.addWidget(self.cue_now)
-        ctl = QHBoxLayout()
-        self.play_btn = QPushButton(); self.play_btn.setObjectName("playbtn"); self.play_btn.setMinimumSize(110, 48)
-        self.play_btn.clicked.connect(self.toggle_play); ctl.addWidget(self.play_btn)
-        self.time_lbl = QLabel("00:00:00.0 / 00:00:00.0")
-        self.time_lbl.setLayoutDirection(Qt.LeftToRight); ctl.addWidget(self.time_lbl)
-        ctl.addStretch(1); ll.addLayout(ctl)
+        self.home_open = self._btn2("فتح فيديو", self.open_video, "primary", "Ctrl+O")
+        self.open_subs_btn = self._btn2("فتح ترجمة", self.open_subs)
+        self.home_sample = self._btn2("مثال", self.open_sample)
+        self.home_recent = self._btn2("آخر فيديوهات", lambda: self.show_menu(self.recent_menu(), self.home_recent))
+        self.export_btn = self._btn2("تصدير \u25be", self.export_sheet, "accent", "Ctrl+S")
+        self.ai_btn = self._btn2("ترجمة بالذكاء", self.auto_subtitles, "ai")
+        self.lite_btn = self._btn2("وضع خفيف", self._toggle_lite)
+        self.lang_btn = self._btn2("EN", self._toggle_lang)
+        self.more_btn = self._btn2("أدوات أكثر \u25be", self.show_more_menu)
+        self.help_btn = self._btn2("؟", self.show_help_menu, None, "مساعدة واختصارات")
+        for b in (self.home_open, self.open_subs_btn, self.export_btn,
+                  self.ai_btn, self.help_btn):
+            top.addWidget(b)
+        top2.addStretch(1)
+        for b in (self.home_sample, self.home_recent, self.lite_btn,
+                  self.lang_btn, self.more_btn):
+            top2.addWidget(b)
+        # ---- main split: stage column | cue column (web 1.55fr / 1fr) ----
+        # NOTE: QSplitter.addWidget(deep stage tree) crashes Qt5.15/Wine
+        # (verified bisect 1.3.3); plain HBox like the web grid instead.
+        self.split = QWidget(); _sl = QHBoxLayout(self.split)
+        _sl.setContentsMargins(0, 0, 0, 0); _sl.setSpacing(10)
+        lay.addWidget(self.split, 1)
+        # NOTE: QScrollArea + tab panel switching crashes Qt5.15/Wine
+        # (verified bisect 1.3.3); stage column is direct, window resizes.
+        left = QWidget(); ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 4, 0); ll.setSpacing(10)
+        # stage: BIG 16/9 preview, overlay subtitle inside, empty state
+        self.stage = self._card("stage"); self.stage.setMinimumHeight(262)
+        sl = QVBoxLayout(self.stage); sl.setContentsMargins(0, 0, 0, 0)
+        self.preview = QLabel(); self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setWordWrap(True); self.preview.setMinimumHeight(262)
+        sl.addWidget(self.preview, 1)
+        self.home_zone = QLabel(self.stage); self.home_zone.setAlignment(Qt.AlignCenter)
+        self.home_zone.setWordWrap(True)
+        self.cue_now = QLabel("", self.stage); self.cue_now.setAlignment(Qt.AlignCenter)
+        self.cue_now.setWordWrap(True)
+        ll.addWidget(self.stage)
+        # transport card (web .transport, LTR)
+        transport = self._card(); transport.setLayoutDirection(Qt.LeftToRight)
+        tl_v = QVBoxLayout(transport); tl_v.setContentsMargins(12, 8, 12, 8); tl_v.setSpacing(6)
+        tl = QHBoxLayout(); tl.setSpacing(7); tl_v.addLayout(tl)
+        tl2 = QHBoxLayout(); tl2.setSpacing(7); tl_v.addLayout(tl2)
+        self.prev_cue_btn = self._btn2("\u23ee", lambda: self._step_cue(-1), None, "السطر اللي قبله")
+        self.back_btn = self._btn2("-0.1s", lambda: self.seek_to(max(0.0, self.position - 0.1)))
+        self.play_btn = QPushButton(); self.play_btn.setObjectName("playbtn")
+        self.play_btn.setMinimumSize(52, 52); self.play_btn.clicked.connect(self.toggle_play)
+        self.fwd_btn = self._btn2("+0.1s", lambda: self.seek_to(min(self.position + 0.1, self.duration or 1e9)))
+        self.next_cue_btn = self._btn2("\u23ed", lambda: self._step_cue(1), None, "السطر اللي بعده")
+        self.time_lbl = QLabel("00:00.000 / 00:00.000")
+        self.time_lbl.setStyleSheet("font-weight:bold; background:transparent;")
         self.seek = QSlider(Qt.Horizontal); self.seek.setRange(0, 1000)
-        self.seek.setLayoutDirection(Qt.LeftToRight)  # timeline always LTR
-        self.seek.sliderMoved.connect(self.on_seek); ll.addWidget(self.seek)
+        self.seek.setLayoutDirection(Qt.LeftToRight)
+        self.seek.sliderMoved.connect(self.on_seek)
+        self.speed_combo = QComboBox(); self.speed_combo.addItems(
+            ["0.5\u00d7", "0.75\u00d7", "1\u00d7", "1.25\u00d7", "1.5\u00d7", "2\u00d7"])
+        self.speed_combo.setCurrentIndex(2)
+        self.speed_combo.currentIndexChanged.connect(self._speed_changed)
+        self.loop_btn = self._btn2("تكرار السطر", self._toggle_loop)
+        for w in (self.prev_cue_btn, self.back_btn, self.play_btn, self.fwd_btn,
+                  self.next_cue_btn, self.time_lbl):
+            tl.addWidget(w)
+        tl.addWidget(self.seek, 1)
+        tl2.addStretch(1); tl2.addWidget(QLabel("السرعة"))
+        tl2.addWidget(self.speed_combo); tl2.addWidget(self.loop_btn)
+        ll.addWidget(transport)
+        # cut bar card (web .cut-bar)
+        cutbar = self._card(); cl_v = QVBoxLayout(cutbar)
+        cl_v.setContentsMargins(12, 8, 12, 8); cl_v.setSpacing(6)
+        cl = QHBoxLayout(); cl.setSpacing(7); cl_v.addLayout(cl)
+        cl2 = QHBoxLayout(); cl2.setSpacing(7); cl_v.addLayout(cl2)
+        cut_title = QLabel("القص"); cut_title.setStyleSheet("font-weight:bold; background:transparent;")
+        cl.addWidget(cut_title)
+        self.in_btn = self._btn2("بداية (I)", lambda: self.mark(True))
+        self.out_btn = self._btn2("نهاية (O)", lambda: self.mark(False))
+        self.clear_range_btn = self._btn2("مسح التحديد", self._clear_range)
+        self.range_lbl = QLabel(""); self.range_lbl.setStyleSheet("background:transparent; font-weight:bold;")
+        self.add_cut_btn = self._btn2("اقطع الجزء ده", self.add_cut, "danger")
+        self.keep_only = QCheckBox("الاحتفاظ بالمحدد فقط")
+        self.export_video_btn = self._btn2("تصدير الفيديو بعد القص", self.export_video, "accent")
+        self.silence_btn = self._btn2("اكتشف الصمت", self.suggest_silence)
+        self.timing_btn = self._btn2("تحسين التوقيت", self.improve_timing)
+        self.asr_btn = self._btn2("اسمع واكتب", self.auto_subtitles, "ai")
+        for w in (self.in_btn, self.out_btn, self.clear_range_btn, self.range_lbl,
+                  self.add_cut_btn, self.keep_only):
+            cl.addWidget(w)
+        cl.addStretch(1)
+        for w in (self.export_video_btn, self.silence_btn,
+                  self.timing_btn, self.asr_btn):
+            cl2.addWidget(w)
+        cl2.addStretch(1); ll.addWidget(cutbar)
+        self.cuts_lbl = QLabel(""); self.cuts_lbl.setVisible(False); ll.addWidget(self.cuts_lbl)
+        # timeline card: title + zoom + filmstrip + cue strip + waveform
+        tlcard = self._card(); tcl = QVBoxLayout(tlcard)
+        tcl.setContentsMargins(12, 8, 12, 10); tcl.setSpacing(6)
+        tl_head = QHBoxLayout()
+        tl_title = QLabel("الخط الزمني"); tl_title.setStyleSheet("font-weight:bold; background:transparent;")
+        tl_head.addWidget(tl_title); tl_head.addWidget(QLabel("تكبير"))
+        self.zoom_slider = QSlider(Qt.Horizontal); self.zoom_slider.setRange(4, 160)
+        self.zoom_slider.setValue(36); self.zoom_slider.setMaximumWidth(170)
+        self.zoom_slider.setLayoutDirection(Qt.LeftToRight)
+        self.zoom_lbl = QLabel("36 px/s"); self.zoom_lbl.setStyleSheet("background:transparent;")
+        self.zoom_slider.valueChanged.connect(
+            lambda v: self.zoom_lbl.setText("%d px/s" % v))
+        tl_head.addWidget(self.zoom_slider); tl_head.addWidget(self.zoom_lbl)
+        tl_head.addStretch(1)
+        self.wave_btn = self._btn2("الموجة الصوتية", self.toggle_wave)
+        tl_head.addWidget(self.wave_btn); tcl.addLayout(tl_head)
+        self.film = FilmStrip(); self.film.setVisible(False)
+        self.film.clicked.connect(self.seek_to)
+        self.film.range_selected.connect(self.cue_from_range)
         self.timeline = Strip(44); self.timeline.clicked.connect(self.seek_to)
         self.timeline.range_selected.connect(self.cue_from_range)
         self.wave = Strip(56, wave=True); self.wave.clicked.connect(self.seek_to)
         self.wave.range_selected.connect(self.cue_from_range)
         self.timeline.setVisible(False); self.wave.setVisible(False)
-        self.film = FilmStrip(); self.film.setVisible(False)
-        self.film.clicked.connect(self.seek_to)
-        self.film.range_selected.connect(self.cue_from_range)
-        ll.addWidget(self.film)
-        ll.addWidget(self.timeline); ll.addWidget(self.wave)
-        self.primary_btn = QPushButton(); self.primary_btn.setObjectName("primary")
-        self.primary_btn.clicked.connect(self.primary_action); ll.addWidget(self.primary_btn)
-        self.secondary_btn = QPushButton(); self.secondary_btn.setMinimumHeight(44)
-        self.secondary_btn.clicked.connect(self.secondary_action); ll.addWidget(self.secondary_btn)
-        self.split.addWidget(left)
-        right = QWidget(); rl = QVBoxLayout(right); rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(8)
-        self.cues_lbl = QLabel(); rl.addWidget(self.cues_lbl)
+        tcl.addWidget(self.film); tcl.addWidget(self.timeline); tcl.addWidget(self.wave)
+        ll.addWidget(tlcard)
+        # tabs (web pill tabs) + panel card
+        tabs_row = QHBoxLayout(); tabs_row.setSpacing(7); self.tab_btns = {}
+        for key, label in (("qa", "فحص الجودة"), ("tools", "أدوات"),
+                           ("stats", "إحصائيات"), ("style", "مظهر الترجمة")):
+            b = self._btn2(label, lambda _c=False, k=key: self._show_tab(k), "tab")
+            self.tab_btns[key] = b; tabs_row.addWidget(b)
+        tabs_row.addStretch(1); ll.addLayout(tabs_row)
+        panel = self._card(); pl = QVBoxLayout(panel)
+        pl.setContentsMargins(14, 12, 14, 12); self.tab_panels = {}
+        # QA panel
+        qa = QWidget(); ql = QVBoxLayout(qa); ql.setContentsMargins(0, 0, 0, 0)
+        qa_row = QHBoxLayout()
+        qa_row.addWidget(self._btn2("تشغيل الفحص", self.quality_dialog, "primary"))
+        qa_row.addWidget(self._btn2("إصلاح الكل", self._fix_all))
+        qa_row.addWidget(self._btn2("ترتيب وإعادة ترقيم", self._sort_cues))
+        qa_row.addStretch(1); ql.addLayout(qa_row)
+        self.qa_lbl = QLabel(""); self.qa_lbl.setWordWrap(True); ql.addWidget(self.qa_lbl)
+        self.tab_panels["qa"] = qa; pl.addWidget(qa)
+        # tools panel
+        tools = QWidget(); tol = QVBoxLayout(tools); tol.setContentsMargins(0, 0, 0, 0)
+        shift_row = QHBoxLayout(); shift_row.addWidget(QLabel("إزاحة كل الأسطر (ثوانٍ):"))
+        self.shift_edit = QLineEdit("0.5"); self.shift_edit.setMaximumWidth(90)
+        shift_row.addWidget(self.shift_edit)
+        shift_row.addWidget(self._btn2("تطبيق الإزاحة", self._shift_all))
+        shift_row.addWidget(self._btn2("بحث واستبدال", self.search_replace))
+        shift_row.addStretch(1); tol.addLayout(shift_row)
+        cue_ops = QHBoxLayout()
+        cue_ops.addWidget(self._btn2("اقسم السطر", self.split_cue))
+        cue_ops.addWidget(self._btn2("ادمج مع اللي بعده", self.merge_cue))
+        cue_ops.addWidget(self._btn2("بدري ٠٫١", lambda: self.nudge(-0.1)))
+        cue_ops.addWidget(self._btn2("متأخر ٠٫١", lambda: self.nudge(0.1)))
+        cue_ops.addWidget(self._btn2("توقيت السطر", self.timing_dialog))
+        cue_ops.addStretch(1); tol.addLayout(cue_ops)
+        self.tab_panels["tools"] = tools; pl.addWidget(tools)
+        # stats panel
+        stats = QWidget(); stl = QVBoxLayout(stats); stl.setContentsMargins(0, 0, 0, 0)
+        self.stats_lbl = QLabel(""); self.stats_lbl.setWordWrap(True)
+        self.stats_lbl.setStyleSheet("font-size:17px; background:transparent;")
+        stl.addWidget(self.stats_lbl)
+        self.tab_panels["stats"] = stats; pl.addWidget(stats)
+        # style panel: presets like web
+        style = QWidget(); syl = QVBoxLayout(style); syl.setContentsMargins(0, 0, 0, 0)
+        syl.addWidget(QLabel("أنماط جاهزة لمظهر الترجمة على المعاينة:"))
+        preset_row = QHBoxLayout()
+        for name, size, color, bg in (
+                ("كلاسيك", 19, "#FFFFFF", "rgba(0,0,0,0.75)"),
+                ("يوتيوب أصفر", 21, "#FFE14D", "rgba(0,0,0,0.65)"),
+                ("سينما", 17, "#FFFFFF", "rgba(0,0,0,0.35)"),
+                ("كبير وواضح", 26, "#FFFFFF", "rgba(0,0,0,0.85)")):
+            preset_row.addWidget(self._btn2(name, lambda _c=False, s=size, c=color, b=bg:
+                                            self._apply_sub_style(s, c, b)))
+        preset_row.addStretch(1); syl.addLayout(preset_row)
+        self.tab_panels["style"] = style; pl.addWidget(style)
+        ll.addWidget(panel); ll.addStretch(1)
+        for _k, _panel in self.tab_panels.items(): _panel.setVisible(_k == "qa")
+        self.tab_btns["qa"].setObjectName("tabon")
+        _sl.addWidget(left, 3)
+        # ---- cue column card (web .cue-col) ----
+        right = self._card("cuecol"); rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 10); rl.setSpacing(8)
+        cue_toolbar = QWidget(); ctl2 = QHBoxLayout(cue_toolbar)
+        ctl2.setContentsMargins(12, 10, 12, 2); ctl2.setSpacing(7)
+        self.search_box = QLineEdit(); self.search_box.setPlaceholderText("بحث في الأسطر…")
+        self.search_box.textChanged.connect(self._apply_search)
+        ctl2.addWidget(self.search_box, 1)
+        self.cues_lbl = QLabel(); ctl2.addWidget(self.cues_lbl)
+        self.new_cue_btn = self._btn2("＋ سطر جديد", self.add_cue, "primary")
+        ctl2.addWidget(self.new_cue_btn)
+        self.undo_btn = self._btn2("تراجع", self.undo, None, "Ctrl+Z")
+        self.redo_btn = self._btn2("إعادة", self.redo, None, "Ctrl+Y")
+        ctl2.addWidget(self.undo_btn); ctl2.addWidget(self.redo_btn)
+        rl.addWidget(cue_toolbar)
+        auto_row = QHBoxLayout(); auto_row.setContentsMargins(12, 0, 12, 0)
+        self.autoscroll_chk = QCheckBox("تمرير تلقائي"); self.autoscroll_chk.setChecked(True)
+        auto_row.addWidget(self.autoscroll_chk); auto_row.addStretch(1)
+        rl.addLayout(auto_row)
         self.cue_model = CueModel()
         self.table = QTableView(); self.table.setModel(self.cue_model)
         self.delegate = CueDelegate(self._t, self._scale); self.table.setItemDelegate(self.delegate)
-        self.table.setColumnWidth(0, 86); self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeader().setVisible(False); self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.verticalHeader().setDefaultSectionSize(96)
         self.table.setSelectionBehavior(QTableView.SelectRows)
         self.table.setShowGrid(False)
         self.table.selectionModel().selectionChanged.connect(lambda *_a: self.on_select(user=True))
@@ -334,21 +542,24 @@ class Main(QMainWindow):
         rl.addWidget(self.table, 1)
         self.empty_cues_lbl = QLabel(); self.empty_cues_lbl.setWordWrap(True)
         self.empty_cues_lbl.setAlignment(Qt.AlignCenter); rl.addWidget(self.empty_cues_lbl)
-        self.text_edit = QTextEdit(); self.text_edit.setMaximumHeight(62)
-        self.text_edit.installEventFilter(self); rl.addWidget(self.text_edit)
+        edit_box = QWidget(); ebl = QVBoxLayout(edit_box)
+        ebl.setContentsMargins(12, 0, 12, 0); ebl.setSpacing(7)
+        time_row = QHBoxLayout()
+        time_row.addWidget(QLabel("من")); self.start_edit = QLineEdit(); time_row.addWidget(self.start_edit)
+        time_row.addWidget(QLabel("إلى")); self.end_edit = QLineEdit(); time_row.addWidget(self.end_edit)
+        self.apply_edit_btn = self._btn2("طبّق", self.apply_edit, "primary")
+        self.apply_edit_btn.setMinimumWidth(92)
+        time_row.addWidget(self.apply_edit_btn); ebl.addLayout(time_row)
+        self.text_edit = QTextEdit(); self.text_edit.setMaximumHeight(74)
+        self.text_edit.installEventFilter(self); ebl.addWidget(self.text_edit)
         row = QHBoxLayout()
-        self.new_cue_btn = QPushButton(); self.new_cue_btn.clicked.connect(self.add_cue)
-        self.del_cue_btn = QPushButton(); self.del_cue_btn.setObjectName("danger")
-        self.del_cue_btn.clicked.connect(self.delete_cue)
-        for b in (self.new_cue_btn, self.del_cue_btn):
-            b.setMinimumHeight(48); row.addWidget(b)
-        rl.addLayout(row)
-        self.split.addWidget(right); self.split.setSizes([640, 500])
-        # hidden timing fields (used by timing dialog / apply_edit)
-        self.start_edit = QLineEdit(root); self.end_edit = QLineEdit(root)
-        self.start_edit.setVisible(False); self.end_edit.setVisible(False)
-        self.keep_only = QCheckBox(root); self.keep_only.setVisible(False)
-        self.cuts_lbl = QLabel(""); self.cuts_lbl.setVisible(False); lay.addWidget(self.cuts_lbl)
+        self.del_cue_btn = self._btn2("احذف السطر", self.delete_cue, "danger")
+        row.addWidget(self.del_cue_btn); row.addStretch(1); ebl.addLayout(row)
+        rl.addWidget(edit_box)
+        _sl.addWidget(right, 2)
+        # aliases kept for tour/older code paths
+        self.home = self.stage; self.primary_btn = self.export_btn
+        self.secondary_btn = self.asr_btn; self.step_lbls = []
         prog_row = QHBoxLayout()
         self.progress_lbl = QLabel("بيفتح الفيديو…"); self.progress_lbl.setVisible(False)
         prog_row.addWidget(self.progress_lbl)
@@ -364,6 +575,98 @@ class Main(QMainWindow):
         self._toast_timer = QTimer(self); self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(lambda: self.toast_lbl.setVisible(False))
         self._install_shortcuts(); self.retranslate(); self.apply_theme()
+    def resizeEvent(self, event):
+        QMainWindow.resizeEvent(self, event)
+        narrow = self.width() < 1150
+        if hasattr(self, "badge"):
+            self.badge.setVisible(not narrow)
+            self.project_name.setVisible(not narrow)
+            self.prev_cue_btn.setVisible(not narrow)
+            self.next_cue_btn.setVisible(not narrow)
+            self.back_btn.setVisible(not narrow)
+            self.fwd_btn.setVisible(not narrow)
+        self._place_overlays()
+    def _place_overlays(self):
+        if not hasattr(self, "stage"):
+            return
+        w, h = self.stage.width(), self.stage.height()
+        self.home_zone.setGeometry(24, 24, max(0, w - 48), max(0, h - 48)); self.home_zone.raise_()
+        self.cue_now.setGeometry(40, max(0, h - 92), max(0, w - 80), 72); self.cue_now.raise_()
+        pix = getattr(self, "_preview_pix", None)
+        if pix is not None and not pix.isNull() and w > 80 and h > 80:
+            self.preview.setPixmap(pix.scaled(w - 4, h - 4, Qt.KeepAspectRatio,
+                                              Qt.SmoothTransformation))
+    def _show_tab(self, key):
+        for k, panel in self.tab_panels.items():
+            panel.setVisible(k == key)
+        for k, b in self.tab_btns.items():
+            b.setObjectName("tabon" if k == key else "tab")
+            b.setStyleSheet(b.styleSheet())
+        if key == "stats": self._update_stats()
+        if key == "qa": self._update_qa()
+    def _update_qa(self):
+        if not self.cues:
+            self.qa_lbl.setText("لسه مفيش ترجمة — افتح فيديو ودوس «اسمع واكتب».")
+            return
+        rep = helpers.quality_report(self.cues); iss = rep["issues"]
+        self.qa_lbl.setText(
+            "النتيجة %s من ١٠٠ · متداخلة %s · طويلة %s · سريعة %s · قصيرة %s · فاضية %s"
+            % tuple(helpers.arabic_digits(n) for n in (
+                rep["score"], iss["overlap"], iss["long_line"],
+                iss["fast"], iss["short"], iss["empty"])))
+    def _update_stats(self):
+        chars = sum(len(c.text) for c in self.cues)
+        words = sum(len(c.text.split()) for c in self.cues)
+        self.stats_lbl.setText(
+            "الأسطر: %s    الكلمات: %s    الحروف: %s    مدة الفيديو: %s    القطوع: %s"
+            % (helpers.arabic_digits(len(self.cues)), helpers.arabic_digits(words),
+               helpers.arabic_digits(chars), core.fmt_clock(self.duration),
+               helpers.arabic_digits(len(self.cuts))))
+    def _fix_all(self):
+        if not self.cues: self.toast("مفيش ترجمة لسه"); return
+        self.snapshot(); self.cues, changed = helpers.fix_all(self.cues)
+        self.refresh(); self._update_qa()
+        self.toast("اتصلّح %s سطر — تقدر تتراجع" % helpers.arabic_digits(changed))
+    def _sort_cues(self):
+        self.snapshot(); self.cues = core.sort_cues(self.cues); self.refresh()
+    def _shift_all(self):
+        try: d = float(self.shift_edit.text())
+        except Exception: self.toast("اكتب رقم ثوانٍ صحيح"); return
+        self.snapshot()
+        for c in self.cues:
+            c.start = max(0.0, c.start + d); c.end = max(c.start + 0.1, c.end + d)
+        self.refresh()
+    def _apply_sub_style(self, size, color, bg):
+        self._sub_style = (size, color, bg)
+        self.cue_now.setStyleSheet(
+            "background:%s; color:%s; font-size:%dpx; font-weight:bold;"
+            "padding:8px 18px; border-radius:10px;" % (bg, color, int(size * self._scale())))
+    def _toggle_lite(self):
+        on = not bool(self.settings.get("lite"))
+        self.settings.set("lite", on)
+        self.lite_btn.setObjectName("toggleon" if on else "")
+        self.lite_btn.setStyleSheet(self.lite_btn.styleSheet())
+        self.toast("الوضع الخفيف شغال" if on else "الوضع الخفيف وقف")
+    def _toggle_lang(self):
+        self.settings.set("lang", "en" if self._lang() == "ar" else "ar")
+        self.retranslate(); self.refresh()
+    def _speed_changed(self, idx):
+        self._speed = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)[idx]
+    def _toggle_loop(self):
+        self._loop_cue = not getattr(self, "_loop_cue", False)
+        self.loop_btn.setObjectName("toggleon" if self._loop_cue else "")
+        self.loop_btn.setStyleSheet(self.loop_btn.styleSheet())
+    def _clear_range(self):
+        self.mark_in = self.mark_out = None; self.range_lbl.setText("")
+    def _apply_search(self, text):
+        q = (text or "").strip().lower()
+        for i, c in enumerate(self.cues):
+            self.table.setRowHidden(i, bool(q) and q not in c.text.lower())
+    def redo(self):
+        stack = getattr(self, "redo_stack", [])
+        if stack:
+            self.undo_stack.append(([c.copy() for c in self.cues], list(self.cuts)))
+            self.cues, self.cuts = stack.pop(); self.refresh(); self.say("تمت الإعادة")
     def _install_shortcuts(self):
         def sc(keys, fn):
             s = QShortcut(QKeySequence(keys), self); s.activated.connect(fn); return s
@@ -404,21 +707,21 @@ class Main(QMainWindow):
         self.badge.setStyleSheet("background:%s; color:%s; font-weight:bold; padding:6px 12px;"
                                "border-radius:12px;" % (t["chip"], t["primary_ink"]))
         self.preview.setStyleSheet("background:%s; color:#EEF0F8; font-size:17px;"
-          "border:1px solid %s; border-radius:14px;" % (t["video"], t["border"]))
-        self.cue_now.setStyleSheet("background:rgba(0,0,0,0.75); color:white; font-size:%dpx;"
-          "font-weight:bold; padding:8px; border-radius:10px;" % int(19 * self._scale()))
+          "border:none; border-radius:14px;" % t["video"])
+        st = getattr(self, "_sub_style", (19, "#FFFFFF", "rgba(0,0,0,0.75)"))
+        self._apply_sub_style(*st)
         self.home_zone.setStyleSheet(
           "background:qradialgradient(cx:0.5, cy:0, radius:0.9, fx:0.5, fy:0,"
-          " stop:0 %s, stop:1 %s); color:%s; font-size:20px; font-weight:bold;"
-          "border:2px dashed %s; border-radius:16px; padding:24px;"
-          % (t["chip"], t["surface"], t["muted"], t["primary"]))
+          " stop:0 %s, stop:1 %s); color:%s; font-size:21px; font-weight:bold;"
+          "border:none; border-radius:14px; padding:24px;"
+          % (t["chip"], t["video"], t["ink"]))
         self.drop_hint.setStyleSheet("background:%s; color:%s; font-size:19px; font-weight:bold;"
           "padding:14px; border:2px dashed %s; border-radius:12px;" % (t["cue_hi"], t["ink"], t["primary"]))
         self.toast_lbl.setStyleSheet("background:%s; color:%s; font-size:16px; font-weight:bold;"
           "padding:10px; border-radius:10px;" % (t["chip"], t["primary_ink"]))
         self.cue_model.hi = QColor(t["cue_hi"]); self.cue_model.ink = QColor(t["ink"])
-        self.table.verticalHeader().setDefaultSectionSize(int(48 * self._scale()))
-        self._update_steps()
+        self.table.verticalHeader().setDefaultSectionSize(int(96 * self._scale()))
+        self._update_steps(); self._place_overlays()
     def retranslate(self):
         ar = self._lang() == "ar"
         self.setLayoutDirection(Qt.RightToLeft if ar else Qt.LeftToRight)
@@ -438,16 +741,18 @@ class Main(QMainWindow):
               % (t["primary"], t["accent2"], self.tr("title")))
         self.badge.setText("● " + self.tr("offline"))
         self.undo_btn.setText(self.tr("undo")); self.more_btn.setText(self.tr("more"))
-        self.help_btn.setText(self.tr("help"))
-        for i, key in enumerate(("step1", "step2", "step3")):
-            self.step_lbls[i].setText(self.tr(key))
-        self.home_zone.setText(self.tr("empty_home"))
+        self.lang_btn.setText("EN" if ar else "عربي")
+        self.home_zone.setText(
+            "لا يوجد فيديو بعد — وهذا عادي!\n"
+            "اسحب فيديو إلى هنا أو اضغط «فتح فيديو». "
+            "الفيديو لا يُرفع إلى أي مكان أبدًا." if ar else
+            "No video yet — that's fine!\nDrag a video here or press Open video.")
         self.home_open.setText(self.tr("open_video"))
         self.home_sample.setText(self.tr("try_sample")); self.home_recent.setText(self.tr("recent"))
-        self.home_subs.setText("افتح ترجمة جاهزة" if ar else "Open existing subtitles")
-        self.preview.setText("افتح فيديو عشان يظهر هنا" if ar else "Open a video to see it here")
+        if not self.video:
+            self.preview.setText("")
         self.play_btn.setText(self.tr("play"))
-        self.new_cue_btn.setText(self.tr("new_cue")); self.del_cue_btn.setText(self.tr("delete_cue"))
+        self.new_cue_btn.setText("＋ " + self.tr("new_cue")); self.del_cue_btn.setText(self.tr("delete_cue"))
         self.empty_cues_lbl.setText(self.tr("empty_cues"))
         self.drop_hint.setText("سيب الفيديو هنا — أو فيديو وترجمة مع بعض، أو مجلد كامل" if ar
                                else "Drop video here — or video + subtitles, or a whole folder")
@@ -457,31 +762,13 @@ class Main(QMainWindow):
         if not self.cues: return 2
         return 3
     def _update_steps(self):
-        if not hasattr(self, "step_lbls"): return
-        t = self._t(); cur = self.current_step()
-        for i, lab in enumerate(self.step_lbls, 1):
-            if i == cur:
-                style = "background:%s; color:white;" % t["primary"]
-            elif i < cur:
-                style = "background:%s; color:%s;" % (t["chip"], t["accent2"])
-            else:
-                style = "background:%s; color:%s;" % (t["dim"], t["muted"])
-            lab.setStyleSheet(style + "font-size:18px; font-weight:bold; border-radius:14px; padding:8px;")
-        # one primary button follows the step; the other action demotes
-        if cur == 1:
-            self._btn(self.primary_btn, self.tr("open_video")); self._btn(self.secondary_btn, self.tr("try_sample"))
-        elif cur == 2:
-            self._btn(self.primary_btn, self.tr("listen")); self._btn(self.secondary_btn, self.tr("open_video"))
-        else:
-            self._btn(self.primary_btn, self.tr("export")); self._btn(self.secondary_btn, self.tr("listen"))
-        self.primary_btn.setObjectName("accent" if cur == 3 else "primary")
-        self.primary_btn.style().unpolish(self.primary_btn)
-        self.primary_btn.style().polish(self.primary_btn)
-        home = cur == 1
-        self.home.setVisible(home); self.split.setVisible(not home)
+        if not hasattr(self, "home_zone"): return
+        self.home_zone.setVisible(not self.video)
+        self.cue_now.setVisible(bool(self.video and self.cue_now.text()))
         self.empty_cues_lbl.setVisible(not self.cues)
-        self.cues_lbl.setText("%s: %s" % (self.tr("cues"),
-            helpers.arabic_digits(len(self.cues)) if self._lang() == "ar" else len(self.cues)))
+        n = helpers.arabic_digits(len(self.cues)) if self._lang() == "ar" else len(self.cues)
+        self.cues_lbl.setText("%s سطر" % n if self._lang() == "ar" else "%s cues" % n)
+        self._place_overlays()
     def _btn(self, btn, text):
         btn.setText(text.replace("&", "&&"))
     def primary_action(self):
@@ -911,8 +1198,11 @@ class Main(QMainWindow):
     def snapshot(self):
         self.undo_stack.append(([c.copy() for c in self.cues], list(self.cuts)))
         if len(self.undo_stack) > 50: self.undo_stack.pop(0)
+        self.redo_stack = []
     def undo(self):
         if self.undo_stack:
+            if not hasattr(self, "redo_stack"): self.redo_stack = []
+            self.redo_stack.append(([c.copy() for c in self.cues], list(self.cuts)))
             self.cues, self.cuts = self.undo_stack.pop(); self.refresh(); self.say("↩ تم التراجع")
     def selected(self):
         r = self.table.currentIndex().row()
@@ -978,15 +1268,18 @@ class Main(QMainWindow):
           "%s–%s" % (core.fmt_clock(a), core.fmt_clock(b)) for a, b in self.cuts))
         self.cuts_lbl.setVisible(bool(self.cuts))
         self.film.setVisible(bool(self.video))
+        if hasattr(self, "search_box"): self._apply_search(self.search_box.text())
+        if hasattr(self, "qa_lbl"): self._update_qa(); self._update_stats()
         self._update_steps(); self.update_time(); self._autosave_soon()
     def update_time(self):
         self.time_lbl.setText("%s / %s" % (core.fmt_clock(self.position), core.fmt_clock(self.duration)))
         cur = next((i for i, c in enumerate(self.cues)
                     if c.start <= self.position <= c.end), -1)
         self.cue_now.setText(self.cues[cur].text if cur >= 0 else "")
+        self.cue_now.setVisible(bool(self.video and cur >= 0))
         if hasattr(self, "cue_model"):
             prev = self.cue_model.current; self.cue_model.set_current(cur)
-            if cur >= 0 and cur != prev and self.play_proc:
+            if cur >= 0 and cur != prev and self.play_proc and self.autoscroll_chk.isChecked():
                 self.table.scrollTo(self.cue_model.index(cur, 0))
         if self.duration: self.seek.setValue(int(self.position / self.duration * 1000))
         for strip in (self.timeline, self.wave, self.film):
@@ -1097,8 +1390,7 @@ class Main(QMainWindow):
     def _show_png(self, png):
         pix = QPixmap(); pix.loadFromData(png)
         if not pix.isNull():
-            self.preview.setPixmap(pix.scaled(max(self.preview.width(), 320),
-                max(self.preview.height(), 180), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self._preview_pix = pix; self._place_overlays()
     def load_subs_path(self, path):
         try:
             with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
@@ -1147,9 +1439,9 @@ class Main(QMainWindow):
         def done(png):
             if png:
                 pix = QPixmap(); pix.loadFromData(png)
-                self.preview.setPixmap(pix.scaled(self.preview.size(), Qt.KeepAspectRatio,
-                                                  Qt.SmoothTransformation))
-        self.bg(lambda: media.extract_frame(video, pos, 480), done, busy=False)
+                if not pix.isNull():
+                    self._preview_pix = pix; self._place_overlays()
+        self.bg(lambda: media.extract_frame(video, pos, 720), done, busy=False)
     def play(self):
         if not self.video:
             QMessageBox.information(self, "Frame Studio", "افتح فيديو الأول"); return
@@ -1173,13 +1465,11 @@ class Main(QMainWindow):
             self.position = v / 1000.0 * self.duration; self.update_time()
             pix = self.film.nearest(self.position)
             if pix is not None:  # instant, no decode while scrubbing
-                self.preview.setPixmap(pix.scaled(
-                    max(self.preview.width(), 320), max(self.preview.height(), 180),
-                    Qt.KeepAspectRatio, Qt.FastTransformation))
+                self._preview_pix = pix; self._place_overlays()
             if not hasattr(self, "_scrub_timer"):
                 self._scrub_timer = QTimer(self); self._scrub_timer.setSingleShot(True)
                 self._scrub_timer.timeout.connect(self.show_frame)
-            self._scrub_timer.start(350)
+            self._scrub_timer.start(100)  # Amanda: 80-120ms debounce
     def seek_to(self, t):
         self.position = t; self.update_time(); self.show_frame()
     def seek_to_selected(self):
@@ -1187,6 +1477,10 @@ class Main(QMainWindow):
         if i is not None: self.seek_to(self.cues[i].start)
     def _tick(self):
         if self.play_proc:
+            if getattr(self, "_loop_cue", False) and self.cues:
+                cur = next((c for c in self.cues if c.start <= self.position <= c.end), None)
+                if cur is not None and self.position >= cur.end - 0.25:
+                    self.stop_play(); self.position = cur.start; self.play(); return
             if self.play_proc.poll() is not None:
                 self.play_proc = None; self.show_frame()
             else:
@@ -1256,6 +1550,8 @@ class Main(QMainWindow):
     def mark(self, is_in):
         if is_in: self.mark_in = self.position
         else: self.mark_out = self.position
+        self.range_lbl.setText("%s \u2192 %s" % (
+            core.fmt_clock(self.mark_in or 0), core.fmt_clock(self.mark_out or 0)))
         self.say("%s = %s" % ("I" if is_in else "O", core.fmt_clock(self.position)))
     def add_cut(self):
         if self.mark_in is None or self.mark_out is None:
@@ -1351,10 +1647,10 @@ class Main(QMainWindow):
              "جاهز " if st["vosk_model"] else "مش متثبت (models\\)",
              "المفتاح موجود " if transcribe.saved_gemini_key() else "مفيش مفتاح محفوظ"))
         info.setWordWrap(True); info.setFont(QFont("Arial", 13)); lay.addWidget(info)
-        langs = QHBoxLayout(); group = QButtonGroup(dlg); self._lang = "auto"
+        langs = QHBoxLayout(); group = QButtonGroup(dlg); self._asr_lang = "auto"
         for val, label in (("auto", "تلقائي"), ("ar", "عربي / مصري"), ("en", "English")):
             rb = QRadioButton(label); rb.setChecked(val == "auto")
-            rb.toggled.connect(lambda on, v=val: on and setattr(self, "_lang", v))
+            rb.toggled.connect(lambda on, v=val: on and setattr(self, "_asr_lang", v))
             group.addButton(rb); langs.addWidget(rb)
         lay.addLayout(langs)
         row = QHBoxLayout()
@@ -1369,7 +1665,7 @@ class Main(QMainWindow):
               "الصوت هيروح لجوجل Gemini بمفتاحك عشان يتكتب.", "موافق — ابعت الصوت لجوجل"):
             return
         self.say(" بيسمع الفيديو… ده ممكن ياخد وقت")
-        video, dur, lang = self.video, self.duration, self._lang
+        video, dur, lang = self.video, self.duration, getattr(self, "_asr_lang", "auto")
         def work():
             if engine == "whisper": return transcribe.transcribe_whisper(video, lang)
             if engine == "vosk": return transcribe.transcribe_vosk(video)

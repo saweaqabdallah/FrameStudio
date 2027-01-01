@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.3] — 2027-01-01 — Full modern web design in the standalone exe
+
+### Added
+- Full design parity with the old modern web version, not just colors:
+  web topbar (logo, project name, open/export/AI/lite/language actions),
+  big stage preview with overlay subtitle and web empty state, transport
+  card (prev/next cue, ±0.1s, round play, seek, speed, loop cue), cut
+  bar card, timeline card with zoom + filmstrip + waveform, pill tabs
+  (quality / tools / stats / subtitle style presets), and rich cue
+  cards (index chip, start→end, duration, CPS chip, two-line text).
+- Cue search filter, redo, shift-all, sort, fix-all and style presets
+  wired in the panels; responsive narrow-window behaviour at 1024x600.
+- Scrub debounce 100ms with instant nearest keyframe, exact frame
+  follows; preview proxy capped at 720px wide.
+
 ## [1.3.2] — 2027-01-01 — Fix: glitchy after opening a video
 
 ### Fixed
