@@ -56,7 +56,7 @@ def probe_duration(path):
             pass
     return 0.0
 
-def extract_frame(video, at, width=480, fmt="jpg"):
+def extract_frame(video, at, width=480, fmt="jpg", accurate=False):
     """One frame as JPEG bytes (PNG if fmt="png"), or None.
     Keyframe-only decode first (much faster on 1080p/4K: no B-frame chain),
     accurate decode as fallback. Small width: preview never needs more."""
@@ -64,10 +64,10 @@ def extract_frame(video, at, width=480, fmt="jpg"):
     if not ff: return None
     codec = "png" if fmt == "png" else "mjpeg"
     magic = b"\x89PNG" if fmt == "png" else b"\xff\xd8"
-    for skip in (["-skip_frame", "nokey"], []):
+    for skip in (([],) if accurate else (["-skip_frame", "nokey"], [])):
         cmd = [ff, "-v", "error"] + skip + ["-ss", "%.3f" % at, "-i", video,
                "-an", "-sn", "-dn", "-frames:v", "1",
-               "-vf", "scale=%d:-2" % width, "-f", "image2pipe",
+               "-vf", "scale=%d:-2,format=yuvj420p" % width, "-f", "image2pipe",
                "-vcodec", codec]
         if fmt != "png": cmd += ["-q:v", "6"]
         cmd.append("-")
@@ -78,6 +78,28 @@ def extract_frame(video, at, width=480, fmt="jpg"):
         except Exception:
             pass
     return None
+
+def filmstrip_plan(duration, cap=16):
+    """Evenly spaced frame times, capped so old PCs never decode much:
+    <=16 small frames whatever the length (30min -> one per ~2min)."""
+    if not duration or duration <= 0:
+        return []
+    n = int(min(cap, max(4, duration / 1.5)))
+    if duration < 8:
+        n = max(4, int(duration))
+    return [round(duration * (i + 0.5) / n, 3) for i in range(n)]
+
+def extract_filmstrip(video, duration, width=160, cap=16):
+    """[(time, jpeg_bytes)] keyframe-strip frames. Input-seek per frame
+    (decodes only from the nearest keyframe), 160px JPEG q7, capped
+    count, sequential in a background worker; caller caches the result
+    so it runs once per video. No full decode, tiny RAM."""
+    frames = []
+    for t in filmstrip_plan(duration, cap):
+        img = extract_frame(video, t, width, accurate=True)
+        if img:
+            frames.append((t, img))
+    return frames
 
 def extract_pcm(video, rate=8000):
     """Mono 16-bit PCM samples for waveform/VAD, or None."""

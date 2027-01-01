@@ -51,6 +51,14 @@ def main():
     check(bool(win.video) and os.path.isfile(win.video), "sample video opened")
     check(len(win.cues) == 4, "sample cues loaded (4)")
     check(win.current_step() == 3, "primary follows step -> export")
+    for _ in range(200):  # filmstrip background extraction
+        app.processEvents(); time.sleep(0.05)
+        if len(win.film.frames) >= 4:
+            break
+    check(len(win.film.frames) >= 4 and win.film.isVisible(),
+          "filmstrip keyframes loaded (%d)" % len(win.film.frames))
+    win.on_seek(500); app.processEvents()
+    check(not win.preview.pixmap().isNull(), "scrub shows nearest keyframe instantly")
     shot("03-sample-cues.png")
     # 4 click cue = seek + inline edit, then edit text
     win.select_row(1); app.processEvents()

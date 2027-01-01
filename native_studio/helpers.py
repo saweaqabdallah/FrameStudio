@@ -122,7 +122,7 @@ def data_dir(argv=None, app_dir=None, environ=None):
     return portable.data_dir(argv, environ)
 
 DEFAULT_SETTINGS = {
-    "theme": "light",        # light | dark
+    "theme": "studio",       # studio (web look) | light | dark
     "lang": "ar",            # ar | en
     "font_scale": 1.0,       # 0.9 / 1.0 / 1.15 / 1.3
     "lite": False,
@@ -231,6 +231,30 @@ class Cache(object):
                 os.makedirs(self.dir)
             with open(self._path(path, kind), "wb") as f:
                 f.write(img)
+            return True
+        except Exception:
+            return False
+    def get_filmstrip(self, path):
+        """[(time, jpeg_bytes)] from Data/cache, or None."""
+        try:
+            import base64
+            with open(self._path(path, "film.json"), "r", encoding="utf-8") as f:
+                d = json.load(f)
+            frames = [(float(t), base64.b64decode(b)) for t, b in d.get("frames", [])]
+            frames = [(t, b) for t, b in frames if b[:2] == b"\xff\xd8"]
+            return frames or None
+        except Exception:
+            return None
+    def put_filmstrip(self, path, frames):
+        if not frames:
+            return False
+        try:
+            import base64
+            if not os.path.isdir(self.dir):
+                os.makedirs(self.dir)
+            with open(self._path(path, "film.json"), "w", encoding="utf-8") as f:
+                json.dump({"frames": [[t, base64.b64encode(b).decode("ascii")]
+                                      for t, b in frames]}, f)
             return True
         except Exception:
             return False
@@ -377,15 +401,33 @@ STRINGS = {
 def tr(lang, key):
     return STRINGS.get(lang, STRINGS["ar"]).get(key, STRINGS["ar"].get(key, key))
 
+# "studio" = the modern web-version look (frame-studio/webui/style.css
+# tokens): deep navy, violet primary, cyan accent, panel cards.
 THEMES = {
-    "light": {"bg": "#F7F3EC", "surface": "#FFFFFF", "ink": "#1F2430", "muted": "#5A6272",
-              "primary": "#0E7C66", "primary_dark": "#0A5F4E", "amber": "#E8A33D",
+    "studio": {"bg": "#0E1016", "surface": "#191D2B", "panel2": "#1F2436",
+               "ink": "#EEF0F8", "muted": "#A6ABC4", "faint": "#767D9C",
+               "primary": "#8B7CF6", "primary_dark": "#6A5AE0",
+               "primary_ink": "#B7AAFF", "accent2": "#38C8D8",
+               "accent2_dark": "#2A9DB5", "amber": "#F5B84C",
+               "cue_hi": "#262046", "chip": "#241D4D", "dim": "#141722",
+               "border": "#2B3049", "video": "#05060A", "danger": "#F26D6D",
+               "good": "#3ECF8E"},
+    "light": {"bg": "#F7F3EC", "surface": "#FFFFFF", "panel2": "#FFFFFF",
+              "ink": "#1F2430", "muted": "#5A6272", "faint": "#5A6272",
+              "primary": "#0E7C66", "primary_dark": "#0A5F4E",
+              "primary_ink": "#0A5F4E", "accent2": "#0E7C66",
+              "accent2_dark": "#0A5F4E", "amber": "#E8A33D",
               "cue_hi": "#FFF3D6", "chip": "#E6F4EF", "dim": "#E9E4D8",
-              "border": "#D8D2C4", "video": "#14161F", "danger": "#B3261E"},
-    "dark": {"bg": "#171A21", "surface": "#22262F", "ink": "#F2EFE7", "muted": "#B8BDC9",
-             "primary": "#1FA98A", "primary_dark": "#7FD8C2", "amber": "#E8A33D",
+              "border": "#D8D2C4", "video": "#14161F", "danger": "#B3261E",
+              "good": "#1B7A43"},
+    "dark": {"bg": "#171A21", "surface": "#22262F", "panel2": "#22262F",
+             "ink": "#F2EFE7", "muted": "#B8BDC9", "faint": "#B8BDC9",
+             "primary": "#1FA98A", "primary_dark": "#178A6F",
+             "primary_ink": "#7FD8C2", "accent2": "#1FA98A",
+             "accent2_dark": "#178A6F", "amber": "#E8A33D",
              "cue_hi": "#4A3A17", "chip": "#173D34", "dim": "#2E333E",
-             "border": "#3A404D", "video": "#0B0D13", "danger": "#FF8A80"},
+             "border": "#3A404D", "video": "#0B0D13", "danger": "#FF8A80",
+             "good": "#3ECF8E"},
 }
 
 def arabic_digits(n):

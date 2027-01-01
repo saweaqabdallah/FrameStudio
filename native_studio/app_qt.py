@@ -68,20 +68,23 @@ class CueDelegate(QStyledItemDelegate):
         return QSize(option.rect.width(), int(48 * self.get_scale()))
     def paint(self, painter, option, index):
         t = self.get_theme(); scale = self.get_scale()
-        painter.save()
-        if option.state & QStyle.State_Selected:
-            painter.fillRect(option.rect, QColor(t["cue_hi"]))
-            painter.setPen(QPen(QColor(t["amber"]), 2)); painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
+        painter.save(); painter.setRenderHint(QPainter.Antialiasing)
+        selected = bool(option.state & QStyle.State_Selected)
+        card = option.rect.adjusted(4, 3, -4, -3)
+        painter.setBrush(QColor(t["cue_hi"] if selected else t["surface"]))
+        painter.setPen(QPen(QColor(t["primary"] if selected else t["border"]),
+                            2 if selected else 1))
+        painter.drawRoundedRect(card, 9, 9)
         text = index.data(Qt.DisplayRole) or ""
         if index.column() == 0:
-            painter.setPen(QColor(t["primary_dark"]))
-            painter.setFont(QFont("Tahoma", int(11 * scale)))
-            painter.drawText(option.rect, Qt.AlignCenter, text)
+            painter.setPen(QColor(t["primary_ink"]))
+            painter.setFont(QFont("Tahoma", int(11 * scale), QFont.Bold))
+            painter.drawText(card, Qt.AlignCenter, text)
         else:
             painter.setPen(QColor(t["ink"]))
-            bold = bool(option.state & QStyle.State_Selected)
-            painter.setFont(QFont("Tahoma", int(13 * scale), QFont.Bold if bold else QFont.Normal))
-            rect = option.rect.adjusted(8, 2, -8, -2)
+            painter.setFont(QFont("Tahoma", int(13 * scale),
+                                  QFont.Bold if selected else QFont.Normal))
+            rect = card.adjusted(10, 2, -10, -2)
             align = Qt.AlignRight | Qt.AlignVCenter if self.parent_lang() == "ar" else Qt.AlignLeft | Qt.AlignVCenter
             painter.drawText(rect, align | Qt.TextWordWrap, text)
         painter.restore()
@@ -114,13 +117,13 @@ class Strip(QWidget):
         self._press_x = None
     def paintEvent(self, _e):
         p = QPainter(self); w, h = self.width(), self.height()
-        p.fillRect(0, 0, w, h, QColor("#1d1d33"))
+        p.fillRect(0, 0, w, h, QColor("#141722"))
         dur = max(self.duration, max([c.end for c in self.cues] + [0.001]))
         for c in self.cues:  # cue band at top, waveform below it
             p.fillRect(int(c.start / dur * w), 2, max(2, int((c.end - c.start) / dur * w)), 10,
-                       QColor("#7e57c2"))
+                       QColor("#8B7CF6"))
         if self.wave and self.peaks:
-            p.setPen(QColor("#4fc3f7")); step = w / float(len(self.peaks))
+            p.setPen(QColor("#38C8D8")); step = w / float(len(self.peaks))
             mid = (h + 12) / 2.0
             for i, v in enumerate(self.peaks):
                 y = max(1.0, v * (h / 2 - 8))
@@ -129,9 +132,53 @@ class Strip(QWidget):
             p.fillRect(int(a / dur * w), h - 12, max(2, int((b - a) / dur * w)), 9, QColor("#b71c1c"))
         if getattr(self, "_drag", None):
             a, b = sorted(self._drag)
-            p.fillRect(int(a / dur * w), 0, max(2, int((b - a) / dur * w)), h, QColor("#E8A33D"))
+            p.fillRect(int(a / dur * w), 0, max(2, int((b - a) / dur * w)), h, QColor("#F5B84C"))
         x = int(self.position / dur * w)
-        p.setPen(QColor("#ffd54f")); p.drawLine(x, 0, x, h)
+        p.setPen(QColor("#F5B84C")); p.drawLine(x, 0, x, h)
+        p.end()
+
+class FilmStrip(Strip):
+    """Modern filmstrip: keyframe thumbnails across the timeline.
+    Frames are tiny cached JPEGs; painting is pixmap blits only."""
+    def __init__(self):
+        super(FilmStrip, self).__init__(54)
+        self.frames = []  # [(time, QPixmap)]
+        self.setToolTip("لقطات من الفيديو — دوس أو اسحب للتنقل")
+    def set_frames(self, frames):
+        self.frames = []
+        for t, img in frames or []:
+            pix = QPixmap()
+            if pix.loadFromData(img) and not pix.isNull():
+                self.frames.append((t, pix))
+        self.update()
+    def nearest(self, t):
+        if not self.frames:
+            return None
+        return min(self.frames, key=lambda f: abs(f[0] - t))[1]
+    def paintEvent(self, _e):
+        p = QPainter(self); w, h = self.width(), self.height()
+        p.fillRect(0, 0, w, h, QColor("#141722"))
+        dur = max(self.duration, 0.001)
+        if self.frames:
+            seg = w / float(len(self.frames))
+            for i, (_t, pix) in enumerate(self.frames):
+                x = int(i * seg)
+                p.drawPixmap(x + 1, 2, max(2, int(seg) - 2), h - 14,
+                             pix.scaled(max(2, int(seg) - 2), h - 14,
+                                        Qt.IgnoreAspectRatio,
+                                        Qt.FastTransformation))
+        else:
+            p.setPen(QColor("#767D9C")); p.setFont(QFont("Tahoma", 11))
+            p.drawText(self.rect(), Qt.AlignCenter, "لقطات الفيديو بتتجهز…")
+        for c in self.cues:
+            p.fillRect(int(c.start / dur * w), h - 10,
+                       max(2, int((c.end - c.start) / dur * w)), 6,
+                       QColor("#8B7CF6"))
+        for a, b in self.cuts:
+            p.fillRect(int(a / dur * w), h - 10,
+                       max(2, int((b - a) / dur * w)), 6, QColor("#F26D6D"))
+        x = int(self.position / dur * w)
+        p.setPen(QPen(QColor("#F5B84C"), 2)); p.drawLine(x, 0, x, h)
         p.end()
 
 class Main(QMainWindow):
@@ -145,6 +192,9 @@ class Main(QMainWindow):
         self.play_proc = None; self.play_started = 0.0; self.mark_in = None; self.mark_out = None
         self.bridge = Bridge(); self.bridge.done.connect(lambda fn: fn())
         self.settings = helpers.Settings(); self.cache = helpers.Cache(self.settings.dir)
+        if not self.settings.get("look_studio_131"):
+            self.settings.set("theme", "studio")
+            self.settings.set("look_studio_131", True)
         self._workers = []; self._resume = {}; self._open_gen = 0
         self.setAcceptDrops(True)
         self._build(); self._load_autosave(); self.refresh()
@@ -152,7 +202,7 @@ class Main(QMainWindow):
 
     # ---------- layout: UI-UX-SIMPLE (3 steps, one primary) ----------
     def _t(self):
-        return helpers.THEMES.get(self.settings.get("theme", "light"), helpers.THEMES["light"])
+        return helpers.THEMES.get(self.settings.get("theme", "studio"), helpers.THEMES["studio"])
     def _scale(self):
         try: return float(self.settings.get("font_scale", 1.0))
         except Exception: return 1.0
@@ -164,26 +214,37 @@ class Main(QMainWindow):
         t, s = self._t(), self._scale()
         return (
           "QWidget{background:%(bg)s; color:%(ink)s; font-family:Tahoma,'Segoe UI',Arial; font-size:%(body)dpx;}"
-          "QPushButton{background:%(surface)s; color:%(ink)s; border:1px solid %(border)s;"
-          " border-radius:10px; padding:8px 14px; min-height:32px;}"
-          "QPushButton:hover{background:%(chip)s;}"
-          "QPushButton#primary{background:%(primary)s; color:white; border:none;"
+          "QPushButton{background:%(panel2)s; color:%(ink)s; border:1px solid %(border)s;"
+          " border-radius:9px; padding:8px 14px; min-height:32px; font-weight:bold;}"
+          "QPushButton:hover{border-color:%(primary)s;}"
+          "QPushButton:focus{border:2px solid %(accent2)s;}"
+          "QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+          " stop:0 %(primary)s, stop:1 %(primary_dark)s); color:white; border:none;"
           " font-size:%(big)dpx; font-weight:bold; min-height:52px; border-radius:12px;}"
-          "QPushButton#primary:hover{background:%(primary_dark)s;}"
+          "QPushButton#accent{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+          " stop:0 %(accent2)s, stop:1 %(accent2_dark)s); color:#06222A; border:none;"
+          " font-size:%(big)dpx; font-weight:bold; min-height:52px; border-radius:12px;}"
+          "QPushButton#playbtn{background:%(primary)s; color:white; border:none;"
+          " border-radius:24px; font-size:%(body)dpx; font-weight:bold;}"
           "QPushButton#danger{color:%(danger)s; border:1px solid %(danger)s; background:%(surface)s;}"
-          "QTableView{background:%(surface)s; border:1px solid %(border)s; border-radius:10px;"
-          " gridline-color:%(border)s; selection-background-color:%(cue_hi)s; selection-color:%(ink)s;}"
+          "QTableView{background:%(dim)s; border:1px solid %(border)s; border-radius:14px;"
+          " gridline-color:transparent; selection-background-color:transparent;"
+          " selection-color:%(ink)s; outline:none;}"
           "QTextEdit,QLineEdit{background:%(surface)s; color:%(ink)s; border:1px solid %(border)s;"
-          " border-radius:10px; padding:8px; font-size:%(body)dpx;}"
-          "QMenu{background:%(surface)s; color:%(ink)s; border:1px solid %(border)s;}"
-          "QMenu::item{padding:10px 22px;} QMenu::item:selected{background:%(chip)s;}"
-          "QSlider::groove:horizontal{height:8px; background:%(dim)s; border-radius:4px;}"
+          " border-radius:9px; padding:8px; font-size:%(body)dpx;}"
+          "QTextEdit:focus,QLineEdit:focus{border:2px solid %(accent2)s;}"
+          "QMenu{background:%(panel2)s; color:%(ink)s; border:1px solid %(border)s; border-radius:9px;}"
+          "QMenu::item{padding:10px 22px; border-radius:7px;} QMenu::item:selected{background:%(chip)s;}"
+          "QDialog{background:%(bg)s; color:%(ink)s;}"
+          "QSlider::groove:horizontal{height:8px; background:%(panel2)s; border-radius:4px;}"
           "QSlider::sub-page:horizontal{background:%(primary)s; border-radius:4px;}"
-          "QSlider::handle:horizontal{background:%(amber)s; width:22px; height:22px;"
-          " margin:-8px 0; border-radius:11px;}"
+          "QSlider::handle:horizontal{background:%(primary)s; width:20px; height:20px;"
+          " margin:-7px 0; border-radius:10px; border:2px solid %(ink)s;}"
           "QProgressBar{background:%(dim)s; border:none; border-radius:6px;}"
           "QProgressBar::chunk{background:%(primary)s; border-radius:6px;}"
           "QStatusBar{background:%(bg)s; color:%(muted)s;}"
+          "QScrollBar:vertical{background:%(dim)s; width:12px; border-radius:6px;}"
+          "QScrollBar::handle:vertical{background:%(border)s; border-radius:6px; min-height:30px;}"
         ) % dict(t, body=int(15 * s), big=int(19 * s))
     def _build(self):
         self.setMinimumSize(1024, 600)
@@ -228,7 +289,7 @@ class Main(QMainWindow):
         self.cue_now = QLabel(""); self.cue_now.setAlignment(Qt.AlignCenter); self.cue_now.setWordWrap(True)
         self.cue_now.setMinimumHeight(40); ll.addWidget(self.cue_now)
         ctl = QHBoxLayout()
-        self.play_btn = QPushButton(); self.play_btn.setMinimumSize(110, 48)
+        self.play_btn = QPushButton(); self.play_btn.setObjectName("playbtn"); self.play_btn.setMinimumSize(110, 48)
         self.play_btn.clicked.connect(self.toggle_play); ctl.addWidget(self.play_btn)
         self.time_lbl = QLabel("00:00:00.0 / 00:00:00.0")
         self.time_lbl.setLayoutDirection(Qt.LeftToRight); ctl.addWidget(self.time_lbl)
@@ -241,6 +302,10 @@ class Main(QMainWindow):
         self.wave = Strip(56, wave=True); self.wave.clicked.connect(self.seek_to)
         self.wave.range_selected.connect(self.cue_from_range)
         self.timeline.setVisible(False); self.wave.setVisible(False)
+        self.film = FilmStrip(); self.film.setVisible(False)
+        self.film.clicked.connect(self.seek_to)
+        self.film.range_selected.connect(self.cue_from_range)
+        ll.addWidget(self.film)
         ll.addWidget(self.timeline); ll.addWidget(self.wave)
         self.primary_btn = QPushButton(); self.primary_btn.setObjectName("primary")
         self.primary_btn.clicked.connect(self.primary_action); ll.addWidget(self.primary_btn)
@@ -327,18 +392,25 @@ class Main(QMainWindow):
         if self.play_proc: self.stop_play(); self.say("وقف")
         else: self.play()
     def apply_theme(self):
-        t = self._t(); self.root.setStyleSheet(self._stylesheet())
+        t = self._t(); qss = self._stylesheet()
+        self.root.setStyleSheet(qss)
+        app = QApplication.instance()
+        if app is not None: app.setStyleSheet(qss)  # dialogs/menus too
         self.badge.setStyleSheet("background:%s; color:%s; font-weight:bold; padding:6px 12px;"
-                               "border-radius:12px;" % (t["chip"], t["primary_dark"]))
-        self.preview.setStyleSheet("background:%s; color:#E8EAF2; font-size:17px; border-radius:12px;" % t["video"])
-        self.cue_now.setStyleSheet("background:#000000; color:white; font-size:%dpx; font-weight:bold;"
-                                 "padding:8px; border-radius:8px;" % int(19 * self._scale()))
-        self.home_zone.setStyleSheet("background:%s; color:%s; font-size:20px; font-weight:bold;"
-          "border:2px dashed %s; border-radius:16px; padding:24px;" % (t["surface"], t["muted"], t["amber"]))
+                               "border-radius:12px;" % (t["chip"], t["primary_ink"]))
+        self.preview.setStyleSheet("background:%s; color:#EEF0F8; font-size:17px;"
+          "border:1px solid %s; border-radius:14px;" % (t["video"], t["border"]))
+        self.cue_now.setStyleSheet("background:rgba(0,0,0,0.75); color:white; font-size:%dpx;"
+          "font-weight:bold; padding:8px; border-radius:10px;" % int(19 * self._scale()))
+        self.home_zone.setStyleSheet(
+          "background:qradialgradient(cx:0.5, cy:0, radius:0.9, fx:0.5, fy:0,"
+          " stop:0 %s, stop:1 %s); color:%s; font-size:20px; font-weight:bold;"
+          "border:2px dashed %s; border-radius:16px; padding:24px;"
+          % (t["chip"], t["surface"], t["muted"], t["primary"]))
         self.drop_hint.setStyleSheet("background:%s; color:%s; font-size:19px; font-weight:bold;"
-          "padding:14px; border:2px dashed %s; border-radius:12px;" % (t["cue_hi"], t["ink"], t["amber"]))
+          "padding:14px; border:2px dashed %s; border-radius:12px;" % (t["cue_hi"], t["ink"], t["primary"]))
         self.toast_lbl.setStyleSheet("background:%s; color:%s; font-size:16px; font-weight:bold;"
-          "padding:10px; border-radius:10px;" % (t["chip"], t["primary_dark"]))
+          "padding:10px; border-radius:10px;" % (t["chip"], t["primary_ink"]))
         self.cue_model.hi = QColor(t["cue_hi"]); self.cue_model.ink = QColor(t["ink"])
         self.table.verticalHeader().setDefaultSectionSize(int(48 * self._scale()))
         self._update_steps()
@@ -347,7 +419,18 @@ class Main(QMainWindow):
         self.setLayoutDirection(Qt.RightToLeft if ar else Qt.LeftToRight)
         self.delegate.lang = self._lang()
         self.setWindowTitle("Frame Studio — استوديو الترجمة" if ar else "Frame Studio — Subtitles")
-        self.title_lbl.setText(self.tr("title") + ("·  Frame Studio" if ar else ""))
+        t = self._t()
+        if ar:
+            self.title_lbl.setText(
+              '%s <span style="color:%s">|</span> '
+              '<span style="color:%s">Frame</span> '
+              '<span style="color:%s">Studio</span>'
+              % (self.tr("title"), t["faint"], t["primary"], t["accent2"]))
+        else:
+            self.title_lbl.setText(
+              '<span style="color:%s">Frame</span> '
+              '<span style="color:%s">Studio</span> · %s'
+              % (t["primary"], t["accent2"], self.tr("title")))
         self.badge.setText("● " + self.tr("offline"))
         self.undo_btn.setText(self.tr("undo")); self.more_btn.setText(self.tr("more"))
         self.help_btn.setText(self.tr("help"))
@@ -375,7 +458,7 @@ class Main(QMainWindow):
             if i == cur:
                 style = "background:%s; color:white;" % t["primary"]
             elif i < cur:
-                style = "background:%s; color:%s;" % (t["chip"], t["primary_dark"])
+                style = "background:%s; color:%s;" % (t["chip"], t["accent2"])
             else:
                 style = "background:%s; color:%s;" % (t["dim"], t["muted"])
             lab.setStyleSheet(style + "font-size:18px; font-weight:bold; border-radius:14px; padding:8px;")
@@ -386,6 +469,9 @@ class Main(QMainWindow):
             self._btn(self.primary_btn, self.tr("listen")); self._btn(self.secondary_btn, self.tr("open_video"))
         else:
             self._btn(self.primary_btn, self.tr("export")); self._btn(self.secondary_btn, self.tr("listen"))
+        self.primary_btn.setObjectName("accent" if cur == 3 else "primary")
+        self.primary_btn.style().unpolish(self.primary_btn)
+        self.primary_btn.style().polish(self.primary_btn)
         home = cur == 1
         self.home.setVisible(home); self.split.setVisible(not home)
         self.empty_cues_lbl.setVisible(not self.cues)
@@ -480,7 +566,7 @@ class Main(QMainWindow):
         dlg = QDialog(self); dlg.setWindowTitle("الإعدادات"); dlg.resize(460, 420)
         lay = QVBoxLayout(dlg)
         lay.addWidget(QLabel("المظهر")); theme_row = QHBoxLayout()
-        for val, label in (("light", "فاتح"), ("dark", "غامق")):
+        for val, label in (("studio", "استوديو (شكل الويب)"), ("light", "فاتح"), ("dark", "غامق")):
             rb = QRadioButton(label); rb.setChecked(self.settings.get("theme") == val)
             rb.toggled.connect(lambda on, v=val: on and (self.settings.set("theme", v), self.apply_theme()))
             theme_row.addWidget(rb)
@@ -847,13 +933,14 @@ class Main(QMainWindow):
             self._restoring = True
             try: self.select_row(keep)
             finally: self._restoring = False
-        for strip in (self.timeline, self.wave):
+        for strip in (self.timeline, self.wave, self.film):
             strip.cues, strip.cuts = self.cues, self.cuts
             strip.duration, strip.position = self.duration, self.position
             strip.peaks = self.peaks; strip.update()
         self.cuts_lbl.setText("القطوع: " + "، ".join(
           "%s–%s" % (core.fmt_clock(a), core.fmt_clock(b)) for a, b in self.cuts))
         self.cuts_lbl.setVisible(bool(self.cuts))
+        self.film.setVisible(bool(self.video))
         self._update_steps(); self.update_time(); self._autosave_soon()
     def update_time(self):
         self.time_lbl.setText("%s / %s" % (core.fmt_clock(self.position), core.fmt_clock(self.duration)))
@@ -865,7 +952,7 @@ class Main(QMainWindow):
             if cur >= 0 and cur != prev and self.play_proc:
                 self.table.scrollTo(self.cue_model.index(cur, 0))
         if self.duration: self.seek.setValue(int(self.position / self.duration * 1000))
-        for strip in (self.timeline, self.wave):
+        for strip in (self.timeline, self.wave, self.film):
             strip.position = self.position; strip.update()
     def bg(self, work, done, busy=True):
         worker = Worker(work); self._workers.append(worker)
@@ -902,6 +989,7 @@ class Main(QMainWindow):
         never blocking open. Cancel ignores stale results."""
         self._open_gen += 1; gen = self._open_gen
         self.video = path; self.position = 0.0; self.peaks = []
+        self.film.set_frames(self.cache.get_filmstrip(path))
         self.duration = self.cache.get_duration(path) or 0.0
         self.settings.add_recent(path)
         self.progress_lbl.setText("بيفتح %s …" % os.path.basename(path))
@@ -934,6 +1022,7 @@ class Main(QMainWindow):
                   " — المدة " + core.fmt_clock(self.duration) if self.duration
                     else " — تحرير الترجمة شغال؛ المعاينة محتاجة ffmpeg في مجلد tools"))
             self.refresh()
+            self._load_filmstrip(path, gen)
             # waveform is LAZY: only compute if the strip is actually shown
             if not self.peaks and self.wave.isVisible() and media.ffmpeg() \
                     and not self.settings.get("lite"):
@@ -948,6 +1037,19 @@ class Main(QMainWindow):
                 if gen != self._open_gen or self.video != path: return
                 if thumb and not resume: self._show_png(thumb)
             self.bg(thumb_work, thumb_done, busy=False)
+    def _load_filmstrip(self, path, gen):
+        """Background once per video, then Data/cache forever. Lite = 8."""
+        if self.film.frames or not self.duration or not media.ffmpeg():
+            return
+        dur, cap = self.duration, (8 if self.settings.get("lite") else 16)
+        def work():
+            frames = media.extract_filmstrip(path, dur, cap=cap)
+            if frames: self.cache.put_filmstrip(path, frames)
+            return frames
+        def done(frames):
+            if gen == self._open_gen and self.video == path and frames:
+                self.film.set_frames(frames)
+        self.bg(work, done, busy=False)
     def _show_png(self, png):
         pix = QPixmap(); pix.loadFromData(png)
         if not pix.isNull():
@@ -1025,6 +1127,15 @@ class Main(QMainWindow):
     def on_seek(self, v):
         if self.duration:
             self.position = v / 1000.0 * self.duration; self.update_time()
+            pix = self.film.nearest(self.position)
+            if pix is not None:  # instant, no decode while scrubbing
+                self.preview.setPixmap(pix.scaled(
+                    max(self.preview.width(), 320), max(self.preview.height(), 180),
+                    Qt.KeepAspectRatio, Qt.FastTransformation))
+            if not hasattr(self, "_scrub_timer"):
+                self._scrub_timer = QTimer(self); self._scrub_timer.setSingleShot(True)
+                self._scrub_timer.timeout.connect(self.show_frame)
+            self._scrub_timer.start(350)
     def seek_to(self, t):
         self.position = t; self.update_time(); self.show_frame()
     def seek_to_selected(self):

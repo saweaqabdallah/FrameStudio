@@ -6,6 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.1] — 2027-01-01 — Web-version modern look in the exe
+
+### Changed
+- **Studio theme (default)**: the standalone exe now wears the modern
+  web-version look — deep navy panels, violet gradient primary, cyan
+  accent export button, card-style cue rows with violet selection,
+  gradient-look title, dark drop-zone home. Light/dark themes remain
+  in Settings («استوديو (شكل الويب)» / فاتح / غامق); existing installs
+  switch to the studio look once and can switch back. Portable layout
+  and bundled tools unchanged.
+- **Filmstrip keyframes**: modern thumbnail strip under the seek bar
+  (<=16 frames, 8 in lite; 160px JPEG, background once per video,
+  cached in `Data/cache`, no full decode). Scrubbing shows the nearest
+  keyframe instantly, accurate frame follows debounced. Preview frame
+  extraction fixed for full-range YUV (`format=yuvj420p`).
+
 ## [1.3.0] — 2027-01-01 — Fully portable (Phase 1)
 
 ### Added

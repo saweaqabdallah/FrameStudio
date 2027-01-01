@@ -37,7 +37,7 @@ class TourOverlay(QWidget):
         self.setGeometry(win.rect()); self.raise_(); self.show()
         self.card = QWidget(self)
         self.card.setStyleSheet(
-            "background:#FFFFFF; color:#1F2430; border:2px solid #0E7C66; border-radius:14px;")
+            "background:#1F2436; color:#EEF0F8; border:2px solid #8B7CF6; border-radius:14px;")
         lay = QVBoxLayout(self.card)
         self.title = QLabel(); self.title.setStyleSheet(
             "font-size:20px; font-weight:bold; border:none;")
@@ -47,7 +47,7 @@ class TourOverlay(QWidget):
         row = QHBoxLayout()
         self.skip_btn = QPushButton("تخطّي الجولة"); self.skip_btn.clicked.connect(self.finish)
         self.next_btn = QPushButton("التالي"); self.next_btn.clicked.connect(self.next_step)
-        self.next_btn.setStyleSheet("background:#0E7C66; color:white; font-weight:bold;"
+        self.next_btn.setStyleSheet("background:#8B7CF6; color:white; font-weight:bold;"
                                     "font-size:17px; padding:10px 22px; border-radius:10px;")
         row.addWidget(self.skip_btn); row.addStretch(1); row.addWidget(self.next_btn)
         lay.addLayout(row)

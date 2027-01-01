@@ -88,6 +88,21 @@ class TestQuality(unittest.TestCase):
         self.assertIn("صدّر", helpers.tr("ar", "step3"))
         self.assertEqual(helpers.arabic_digits(48), "٤٨")
         self.assertIn("dark", helpers.THEMES)
+        self.assertIn("studio", helpers.THEMES)
+        self.assertEqual(helpers.DEFAULT_SETTINGS["theme"], "studio")
+        self.assertEqual(helpers.THEMES["studio"]["primary"], "#8B7CF6")
+    def test_filmstrip_plan_and_cache(self):
+        from native_studio import media
+        self.assertEqual(len(media.filmstrip_plan(12)), 8)
+        self.assertEqual(len(media.filmstrip_plan(1800)), 16)
+        self.assertEqual(len(media.filmstrip_plan(1800, cap=8)), 8)
+        self.assertEqual(media.filmstrip_plan(0), [])
+        d = tempfile.mkdtemp(); v = os.path.join(d, "v.mp4")
+        open(v, "wb").write(b"x")
+        c = helpers.Cache(d)
+        frames = [(1.0, b"\xff\xd8fake"), (2.0, b"\xff\xd8fake2")]
+        self.assertTrue(c.put_filmstrip(v, frames))
+        self.assertEqual(c.get_filmstrip(v), frames)
 
 if __name__ == "__main__":
     unittest.main()
