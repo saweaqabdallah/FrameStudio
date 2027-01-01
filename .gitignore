@@ -1,5 +1,36 @@
+# Python caches / venvs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Build outputs / release artifacts
+dist/
 build/
-package/
-*.user
-*.suo
-.vscode/
+*.spec
+*.zip
+exe-crossbuild/downloads/
+exe-crossbuild/FrameStudioNative/
+exe-crossbuild/build/
+
+# Optional user-installed tools & models (binaries — never commit)
+tools/*
+!tools/.gitkeep
+models/*
+!models/.gitkeep
+
+# App runtime state & secrets (settings may contain the user's API key)
+autosave-project.json
+autosave*.json
+burn-temp.srt
+config.json
+settings.json
+.env
+.env.*
+*.log
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
