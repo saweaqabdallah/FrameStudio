@@ -1,7 +1,7 @@
 1 ICON "FrameStudio.ico"
 1 VERSIONINFO
-FILEVERSION 1,3,1,0
-PRODUCTVERSION 1,3,1,0
+FILEVERSION 1,3,2,0
+PRODUCTVERSION 1,3,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -14,12 +14,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Frame Studio (open source)"
             VALUE "FileDescription", "Frame Studio Native - portable subtitle studio"
-            VALUE "FileVersion", "1.3.1.0"
+            VALUE "FileVersion", "1.3.2.0"
             VALUE "InternalName", "FrameStudio"
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "FrameStudio.exe"
             VALUE "ProductName", "Frame Studio Native"
-            VALUE "ProductVersion", "1.3.1"
+            VALUE "ProductVersion", "1.3.2"
         END
     END
     BLOCK "VarFileInfo"

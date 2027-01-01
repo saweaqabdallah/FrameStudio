@@ -81,6 +81,42 @@ def main():
         back = core.parse_srt(f.read())
     check(len(back) == len(win.cues), "exported SRT re-parses with same cue count")
     shot("05-exported.png")
+    # 6b regression: opening a video ends the tour (no click trap),
+    # error dialog offers copy-report directly (no Help dead-end)
+    win.start_tour(); app.processEvents()
+    check(getattr(win, "_tour", None) is not None, "tour restarted")
+    win.open_video_path(os.path.abspath(os.path.join(ROOT, "sample", "sample.mp4")))
+    app.processEvents()
+    check(getattr(win, "_tour", None) is None, "open video finishes tour overlay")
+    from PyQt5.QtCore import QTimer
+    from PyQt5.QtWidgets import QMessageBox
+    seen = {}
+    def _close_error():
+        for w in app.topLevelWidgets():
+            if isinstance(w, QMessageBox) and w.isVisible():
+                seen["buttons"] = [b.text() for b in w.buttons()]
+                for b in w.buttons():
+                    if "كمّل" in b.text():
+                        b.click(); return
+    QTimer.singleShot(300, _close_error)
+    win.show_error("اختبار")
+    check(any("نسخ التقرير" in t for t in seen.get("buttons", [])),
+          "error dialog has direct copy-report button %r" % seen.get("buttons"))
+    # regression: replacing filmstrip frames (same count) must not
+    # crash paintEvent (KeyError abort on opening another video)
+    for _ in range(200):
+        app.processEvents(); time.sleep(0.05)
+        if len(win.film.frames) >= 4:
+            break
+    import io as _io
+    from PyQt5.QtCore import QBuffer, QIODevice
+    raw = []
+    for t, pix in win.film.frames:
+        buf = QBuffer(); buf.open(QIODevice.WriteOnly); pix.save(buf, "PNG")
+        raw.append((t, bytes(buf.data())))
+    win.film.set_frames(raw); win.film.repaint(); app.processEvents()
+    check(len(win.film.frames) >= 4, "filmstrip repaint after frame replace")
+    shot("06b-after-open.png")
     # 7 dark theme renders
     win.settings.set("theme", "dark"); win.apply_theme(); app.processEvents()
     shot("06-dark.png")

@@ -143,9 +143,10 @@ class FilmStrip(Strip):
     def __init__(self):
         super(FilmStrip, self).__init__(54)
         self.frames = []  # [(time, QPixmap)]
+        self._scaled = {}; self._scaled_size = None
         self.setToolTip("لقطات من الفيديو — دوس أو اسحب للتنقل")
     def set_frames(self, frames):
-        self.frames = []
+        self.frames = []; self._scaled = {}; self._scaled_size = None
         for t, img in frames or []:
             pix = QPixmap()
             if pix.loadFromData(img) and not pix.isNull():
@@ -161,12 +162,16 @@ class FilmStrip(Strip):
         dur = max(self.duration, 0.001)
         if self.frames:
             seg = w / float(len(self.frames))
-            for i, (_t, pix) in enumerate(self.frames):
-                x = int(i * seg)
-                p.drawPixmap(x + 1, 2, max(2, int(seg) - 2), h - 14,
-                             pix.scaled(max(2, int(seg) - 2), h - 14,
-                                        Qt.IgnoreAspectRatio,
-                                        Qt.FastTransformation))
+            tw, th = max(2, int(seg) - 2), h - 14
+            if self._scaled_size != (tw, th, len(self.frames)):
+                self._scaled = {i: pix.scaled(tw, th, Qt.IgnoreAspectRatio,
+                                              Qt.FastTransformation)
+                                for i, (_t, pix) in enumerate(self.frames)}
+                self._scaled_size = (tw, th, len(self.frames))
+            for i in range(len(self.frames)):
+                pix = self._scaled.get(i)
+                if pix is not None:
+                    p.drawPixmap(int(i * seg) + 1, 2, pix)
         else:
             p.setPen(QColor("#767D9C")); p.setFont(QFont("Tahoma", 11))
             p.drawText(self.rect(), Qt.AlignCenter, "لقطات الفيديو بتتجهز…")
@@ -277,7 +282,7 @@ class Main(QMainWindow):
         self.home_subs = QPushButton("افتح ترجمة جاهزة"); self.home_subs.clicked.connect(self.open_subs)
         self.home_sample = QPushButton(); self.home_sample.clicked.connect(self.open_sample)
         self.home_recent = QPushButton(); self.home_recent.clicked.connect(
-            lambda: self.recent_menu().exec_(self.home_recent.mapToGlobal(self.home_recent.rect().bottomLeft())))
+            lambda: self.show_menu(self.recent_menu(), self.home_recent))
         for b in (self.home_subs, self.home_sample, self.home_recent):
             b.setMinimumHeight(48); home_row.addWidget(b)
         hl.addLayout(home_row); lay.addWidget(self.home, 1)
@@ -498,6 +503,36 @@ class Main(QMainWindow):
         yes = box.addButton(verb, QMessageBox.AcceptRole)
         box.addButton("إلغاء — ما تغيّرش حاجة", QMessageBox.RejectRole)
         box.exec_(); return box.clickedButton() is yes
+    def show_menu(self, menu, btn):
+        """Popup clamped on-screen; never an invisible modal grab."""
+        from PyQt5.QtCore import QPoint
+        menu.adjustSize()
+        pos = btn.mapToGlobal(btn.rect().bottomLeft())
+        screen = QApplication.desktop().availableGeometry(btn)
+        x = max(screen.left() + 4,
+                min(pos.x(), screen.right() - menu.width() - 4))
+        y = max(screen.top() + 4,
+                min(pos.y(), screen.bottom() - menu.height() - 4))
+        menu.exec_(QPoint(x, y))
+    def show_error(self, detail=""):
+        """Direct Arabic error dialog with copy-report button.
+        Never a dead-end pointing at the Help tab."""
+        if getattr(self, "_error_open", False):
+            return
+        self._error_open = True
+        try:
+            box = QMessageBox(self); box.setWindowTitle("حصلت مشكلة")
+            box.setText("حصلت مشكلة صغيرة وشغلك محفوظ.\n"
+                        "دوس «نسخ التقرير» وابعت النص اللي اتنسخ، "
+                        "وهنعرف السبب على طول."
+                        + ("\n\n" + detail if detail else ""))
+            copy = box.addButton("نسخ التقرير", QMessageBox.ActionRole)
+            box.addButton("تمام، كمّل", QMessageBox.AcceptRole)
+            box.exec_()
+            if box.clickedButton() is copy:
+                self.copy_error_report()
+        finally:
+            self._error_open = False
     # ---- أدوات أكثر / help menus ----
     def show_more_menu(self):
         menu = QMenu(self); ar = self._lang() == "ar"
@@ -524,13 +559,13 @@ class Main(QMainWindow):
         act("اسمع واكتب (أوفلاين / Gemini)", self.auto_subtitles)
         act("إعدادات مفتاح Gemini", self.key_dialog)
         sec("البرنامج" if ar else "Program")
-        act("آخر فيديوهات", lambda: self.recent_menu().exec_(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft())))
+        act("آخر فيديوهات", lambda: self.show_menu(self.recent_menu(), self.more_btn))
         act("جرّب بمثال", self.open_sample)
         act("الإعدادات (مظهر / خط / لغة)", self.settings_dialog)
         act("اختصارات لوحة المفاتيح", self.shortcuts_dialog)
         act("عن البرنامج والتشخيص", self.about_dialog)
         act("فحص تحديثات (رابط بس)", self.check_updates)
-        menu.exec_(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
+        self.show_menu(menu, self.more_btn)
     def show_help_menu(self):
         menu = QMenu(self)
         a = menu.addAction(self.tr("tour")); a.triggered.connect(self.start_tour)
@@ -538,7 +573,7 @@ class Main(QMainWindow):
         a = menu.addAction("جرّب بمثال"); a.triggered.connect(self.open_sample)
         a = menu.addAction("نسخ تقرير خطأ (من غير مفتاح ولا نص ترجمة)"); a.triggered.connect(self.copy_error_report)
         a = menu.addAction("عن البرنامج"); a.triggered.connect(self.about_dialog)
-        menu.exec_(self.help_btn.mapToGlobal(self.help_btn.rect().bottomLeft()))
+        self.show_menu(menu, self.help_btn)
     def toggle_wave(self):
         show = not self.wave.isVisible()
         self.wave.setVisible(show); self.timeline.setVisible(show)
@@ -784,6 +819,8 @@ class Main(QMainWindow):
                 self.toast("ما قدرش يوصل — افتح صفحة الإصدارات: " + url)
         self.bg(work, done)
     def first_run_welcome(self):
+        if self.video:  # user already opened a video; never trap them
+            self.settings.set("welcome_seen", True); return
         check = portable.self_check(media.tool_versions())
         if check["ok"]:
             line = "كله جاهز ✔ — أدوات الفيديو موجودة جوه البرنامج."
@@ -966,7 +1003,7 @@ class Main(QMainWindow):
                 self.cancel_btn.setVisible(False)
             if isinstance(result, tuple) and result and result[0] == "__error__":
                 helpers.log_error(self.settings.dir, "worker: " + str(result[1]))
-                self.say("حصلت مشكلة صغيرة — ترجمتك زي ما هي. جرّب تاني.")
+                self.show_error("ترجمتك زي ما هي، ما اتغيّرش حاجة.")
                 return
             done(result)
         worker.finished_result.connect(_done); worker.start()
@@ -988,6 +1025,10 @@ class Main(QMainWindow):
         thumbnail in PARALLEL workers; waveform lazy (only when shown),
         never blocking open. Cancel ignores stale results."""
         self._open_gen += 1; gen = self._open_gen
+        tour = getattr(self, "_tour", None)
+        if tour is not None:
+            try: tour.finish()
+            except Exception: pass
         self.video = path; self.position = 0.0; self.peaks = []
         self.film.set_frames(self.cache.get_filmstrip(path))
         self.duration = self.cache.get_duration(path) or 0.0
@@ -1041,7 +1082,7 @@ class Main(QMainWindow):
         """Background once per video, then Data/cache forever. Lite = 8."""
         if self.film.frames or not self.duration or not media.ffmpeg():
             return
-        dur, cap = self.duration, (8 if self.settings.get("lite") else 16)
+        dur, cap = self.duration, (8 if self.settings.get("lite") else 12)
         def work():
             frames = media.extract_filmstrip(path, dur, cap=cap)
             if frames: self.cache.put_filmstrip(path, frames)
@@ -1049,7 +1090,10 @@ class Main(QMainWindow):
         def done(frames):
             if gen == self._open_gen and self.video == path and frames:
                 self.film.set_frames(frames)
-        self.bg(work, done, busy=False)
+        def start():
+            if gen == self._open_gen and self.video == path:
+                self.bg(work, done, busy=False)
+        QTimer.singleShot(1200, start)
     def _show_png(self, png):
         pix = QPixmap(); pix.loadFromData(png)
         if not pix.isNull():
@@ -1379,7 +1423,7 @@ def main(argv=None):
     def _excepthook(exc_type, exc, tb):
         helpers.log_error(win.settings.dir, "crash: %s: %s" % (exc_type.__name__, exc))
         try:
-            win.toast("حصلت مشكلة — شغلك محفوظ. من «مساعدة» تقدر تنسخ تقرير الخطأ")
+            win.show_error()
         except Exception:
             pass
     sys.excepthook = _excepthook

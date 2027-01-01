@@ -89,14 +89,14 @@ def filmstrip_plan(duration, cap=16):
         n = max(4, int(duration))
     return [round(duration * (i + 0.5) / n, 3) for i in range(n)]
 
-def extract_filmstrip(video, duration, width=160, cap=16):
+def extract_filmstrip(video, duration, width=128, cap=16):
     """[(time, jpeg_bytes)] keyframe-strip frames. Input-seek per frame
     (decodes only from the nearest keyframe), 160px JPEG q7, capped
     count, sequential in a background worker; caller caches the result
     so it runs once per video. No full decode, tiny RAM."""
     frames = []
     for t in filmstrip_plan(duration, cap):
-        img = extract_frame(video, t, width, accurate=True)
+        img = extract_frame(video, t, width)  # keyframe-first, accurate fallback
         if img:
             frames.append((t, img))
     return frames

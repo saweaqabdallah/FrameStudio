@@ -6,6 +6,20 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.2] — 2027-01-01 — Fix: glitchy after opening a video
+
+### Fixed
+- Menus (أدوات أكثر / مساعدة / آخر فيديوهات) are clamped on-screen:
+  on RTL Windows they could pop up off-screen as an invisible modal
+  grab, so nothing would open. Opening a video now ends the guided
+  tour, the welcome dialog never traps a user who already opened a
+  video, and Esc/click-outside closes the tour.
+- Errors open a direct Arabic dialog with a «نسخ التقرير» button —
+  never a toast dead-ending at the Help tab. Worker errors use it too.
+- Filmstrip extraction is delayed/serialized after probe+thumbnail
+  (no 3x ffmpeg pile-up on 2GB), capped at 12 frames (8 lite), and
+  strip painting reuses cached scaled pixmaps.
+
 ## [1.3.1] — 2027-01-01 — Web-version modern look in the exe
 
 ### Changed

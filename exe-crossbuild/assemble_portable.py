@@ -230,7 +230,7 @@ def main():
 
     # Deterministic zip, single top folder, ASCII paths
     zip_path = os.path.join(REPO, "..",
-                            "FrameStudio-v1.3.1-win7-x64-portable.zip")
+                            "FrameStudio-v1.3.2-win7-x64-portable.zip")
     entries = []
     for root, _dirs, files in os.walk(OUT_ROOT):
         for fn in files:

@@ -89,6 +89,12 @@ class TourOverlay(QWidget):
         painter.setPen(QPen(QColor("#E8A33D"), 3)); painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(self._target_rect(), 12, 12)
         painter.end()
+    def mousePressEvent(self, e):
+        if not self.card.geometry().contains(e.pos()):
+            self.finish()
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.finish()
     def resizeEvent(self, _e):
         if hasattr(self, "title"):
             self._show_step()
