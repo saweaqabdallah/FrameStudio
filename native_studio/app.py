@@ -127,7 +127,11 @@ class App(object):
                 self.video, self.cues, self.cuts, keep = core.project_from_json(f.read())
             self.keep_only.set(keep)
             if self.video and os.path.isfile(self.video):
-                self.duration = media.probe_duration(self.video)
+                video = self.video
+                def _probe():
+                    dur = media.probe_duration(video)
+                    self.post_ui(lambda: setattr(self, "duration", dur) or self.refresh_all())
+                threading.Thread(target=_probe, daemon=True).start()
         except Exception:
             pass
 
@@ -185,17 +189,25 @@ class App(object):
             title="افتح فيديو", filetypes=[("Video", "*.mp4 *.mkv *.webm *.avi *.mov *.mp3 *.wav *.m4a"),
                                            ("All", "*.*")])
         if not path: return
-        self.video = path; self.position = 0.0; self.peaks = []
-        self.duration = media.probe_duration(path)
-        self.say("🎬 " + os.path.basename(path) + (
-            " — المدة " + core.fmt_clock(self.duration) if self.duration
-            else " — ffmpeg مش موجود: التحرير شغال، المعاينة/التصدير محتاجين ffmpeg (شوف README)"))
-        self.show_frame(); self.refresh_all()
+        self.video = path; self.position = 0.0; self.peaks = []; self.duration = 0.0
+        self.say("بيفتح %s …" % os.path.basename(path))
+        self.show_frame(); self.refresh_all()  # instant; probe in background
+        def _probe():
+            dur = media.probe_duration(path)
+            def done():
+                if self.video != path: return
+                self.duration = dur
+                self.say("🎬 " + os.path.basename(path) + (
+                    " — المدة " + core.fmt_clock(dur) if dur
+                    else " — ffmpeg مش موجود: التحرير شغال، المعاينة/التصدير محتاجين ffmpeg (شوف README)"))
+                self.refresh_all()
+            self.post_ui(done)
+        threading.Thread(target=_probe, daemon=True).start()
 
     def show_frame(self):
         if not self.video: return
         def work():
-            png = media.extract_frame(self.video, self.position, 560)
+            png = media.extract_frame(self.video, self.position, 480, fmt="png")
             if png:
                 def show():
                     try:
@@ -354,8 +366,7 @@ class App(object):
             messagebox.showwarning("ffmpeg", "الموجة محتاجة ffmpeg في مجلد tools (شوف README)"); return
         self.say("🌊 بيحسب الموجة الصوتية…")
         def work():
-            samples = media.extract_pcm(self.video, 8000)
-            peaks = core.peaks_from_pcm(samples, 900) if samples else []
+            peaks = media.extract_peaks(self.video, self.duration, 900)
             def done():
                 self.peaks = peaks; self.draw_wave()
                 self.say("🌊 الموجة جاهزة" if peaks else "مفيش صوت في الفيديو ده")
